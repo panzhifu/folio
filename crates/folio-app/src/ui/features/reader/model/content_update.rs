@@ -23,6 +23,9 @@ pub(in crate::ui::features::reader) struct ContentVersion {
     pub opening: Option<i64>,
     jump_record: Option<(bool, i64)>,
     observed_epoch: u64,
+    /// 当前 Source 是否由 `open_book` 从已发布版本装载。`with_document` 预置的文档
+    /// 即便 book_id 与 fence 都对，也可能是调用方临时递来的预览文档，不能走重开快路。
+    opened_from_revision: bool,
 }
 
 impl ContentVersion {
@@ -161,6 +164,14 @@ impl ReaderSession {
         }
         let snapshot = leased.snapshot;
         let fence = snapshot.revision.fence;
+        // 同一本书、同一版本再次 open_book 是常见路径：版本监视、显式 adopt 的
+        // AlreadyActive 分支、书架重复点开都会走到。Document 上的 shaping/rows/blocks
+        // 表是首帧字形冷路径最贵的那一段，重开时原样保留，避免重复解容器和重建索引。
+        // fence 或书号变化仍走完整换书路径：旧坐标必须在那一路一并作废。
+        let reopening_same = self.book_id == Some(book_id)
+            && self.content_version.fence == Some(fence)
+            && self.content_version.opened_from_revision
+            && self.has_book();
         let (mode, locator) = store
             .position_for_revision(book_id, fence)
             .ok()
@@ -172,45 +183,63 @@ impl ReaderSession {
             .as_flow()
             .and_then(|flow| folio_core::content::format::css::page_background_color(&flow.css))
             .map(crate::ui::foundation::reading_theme::to_hsla);
-        let doc: Arc<dyn OpenedDocument> =
-            match folio_core::ingest::updates::open_revision_document(snapshot, passphrase) {
-                Ok(doc) => Arc::from(doc),
-                Err(error) => {
-                    self.content_version.failure = Some(error.to_string());
-                    if self.book_id.is_none() {
-                        self.content_version.opening = Some(book_id);
+        if !reopening_same {
+            let doc: Arc<dyn OpenedDocument> =
+                match folio_core::ingest::updates::open_revision_document(snapshot, passphrase) {
+                    Ok(doc) => Arc::from(doc),
+                    Err(error) => {
+                        self.content_version.failure = Some(error.to_string());
+                        if self.book_id.is_none() {
+                            self.content_version.opening = Some(book_id);
+                        }
+                        if self.content_version.lease.is_none() {
+                            self.content_version.lease = self
+                                .book_id
+                                .zip(self.content_version.fence)
+                                .and_then(|(id, fence)| store.retain_revision(id, fence).ok());
+                        }
+                        cx.notify();
+                        return;
                     }
-                    if self.content_version.lease.is_none() {
-                        self.content_version.lease = self
-                            .book_id
-                            .zip(self.content_version.fence)
-                            .and_then(|(id, fence)| store.retain_revision(id, fence).ok());
-                    }
-                    cx.notify();
-                    return;
-                }
+                };
+            self.persist_position();
+            self.stop_speech();
+            self.flush_book_settings(cx);
+            self.settle_reading();
+            self.content_version.lease = Some(leased.lease);
+            self.content_version.fence = Some(fence);
+            self.content_version.pending = None;
+            self.content_version.failure = None;
+            self.content_version.opening = None;
+            self.content_version.opened_from_revision = true;
+            let _ = store.touch_opened(book_id);
+            self.apply_book_settings(book_id, cx);
+            crate::ui::foundation::reading_theme::set_page_bg(page_bg);
+            let warm = doc.clone();
+            cx.background_spawn(async move { warm.warm() }).detach();
+            self.source = if doc.is_fixed() {
+                Source::Fixed(Box::new(FixedBook::new(doc, locator)))
+            } else {
+                Source::Book(Box::new(Book::new(doc, self.prefs.clone(), locator)))
             };
-        self.persist_position();
-        self.stop_speech();
-        self.flush_book_settings(cx);
-        self.settle_reading();
-        self.content_version.lease = Some(leased.lease);
-        self.content_version.fence = Some(fence);
-        self.content_version.pending = None;
-        self.content_version.failure = None;
-        self.content_version.opening = None;
-        let _ = store.touch_opened(book_id);
-        self.apply_book_settings(book_id, cx);
-        crate::ui::foundation::reading_theme::set_page_bg(page_bg);
-        let warm = doc.clone();
-        cx.background_spawn(async move { warm.warm() }).detach();
-        self.source = if doc.is_fixed() {
-            Source::Fixed(Box::new(FixedBook::new(doc, locator)))
+            self.atlas.update(cx, |atlas, cx| atlas.clear(cx));
+            self.font_cache.reset(cx.text_system().all_font_names());
         } else {
-            Source::Book(Box::new(Book::new(doc, self.prefs.clone(), locator)))
-        };
-        self.atlas.update(cx, |atlas, cx| atlas.clear(cx));
-        self.font_cache.reset(cx.text_system().all_font_names());
+            // 新租的这份同版本 lease 交接掉：当前会话仍在用原来那份 lease。
+            drop(leased.lease);
+            // 账还是要结清：同书同版本重复打开时也要落位置、结时长，并应用最新设置。
+            self.persist_position();
+            self.stop_speech();
+            self.flush_book_settings(cx);
+            self.settle_reading();
+            self.content_version.fence = Some(fence);
+            self.content_version.pending = None;
+            self.content_version.failure = None;
+            self.content_version.opening = None;
+            let _ = store.touch_opened(book_id);
+            self.apply_book_settings(book_id, cx);
+            crate::ui::foundation::reading_theme::set_page_bg(page_bg);
+        }
         self.book_fonts_rev = self.book().map(|book| book.fonts_revision()).unwrap_or(0);
         self.clear_selection();
         self.footnote = None;
@@ -233,6 +262,9 @@ impl ReaderSession {
         self.capture_incoming_committed = Default::default();
         self.curl_bake_origin = Default::default();
         self.incoming_bake_origin = Default::default();
+        // 同书同版本重开也真要重画一次：Document 的表留着，但这一帧仍得把首屏字形
+        // 重新 paint 进 GPUI 图集。阅读页据此罩一张纸色盖布，下一帧揭开。
+        self.open_prewarm = true;
         self.book_id = Some(book_id);
         self.read = store
             .read_chapters_for_revision(book_id, fence)
@@ -460,6 +492,28 @@ mod tests {
             })
             .unwrap();
         target
+    }
+
+    #[gpui_kit::test]
+    fn reopening_the_same_revision_keeps_the_open_document(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let temp = tempfile::tempdir().unwrap();
+        let store = cx.update(|cx| {
+            ConfigHolder::install(Config::default(), cx);
+            app_store::install(Store::in_memory().unwrap(), cx);
+            app_store::handle(cx).unwrap()
+        });
+        let first = register(&store, temp.path());
+        let reader = cx.new(|cx| {
+            let mut reader = ReaderSession::boot(cx);
+            reader.open_book(first.book_id, cx);
+            reader
+        });
+        let before = reader.read_with(cx, |reader, _| reader.book().unwrap().opened());
+        reader.update(cx, |reader, cx| reader.open_book(first.book_id, cx));
+        let after = reader.read_with(cx, |reader, _| reader.book().unwrap().opened());
+        assert!(Arc::ptr_eq(&before, &after));
+        assert_eq!(reader.read_with(cx, |reader, _| reader.book_id()), Some(first.book_id));
     }
 
     #[gpui_kit::test]

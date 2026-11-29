@@ -2410,7 +2410,7 @@ dependencies = [
 [[package]]
 name = "folio-curl"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=3b00d31acda877aab400fd21c5731f5c7c1946c1#3b00d31acda877aab400fd21c5731f5c7c1946c1"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=fba1c490454f109b4be40da9d7f8bbd677eb7fde#fba1c490454f109b4be40da9d7f8bbd677eb7fde"
 dependencies = [
  "bytemuck",
 ]
@@ -3451,7 +3451,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=3b00d31acda877aab400fd21c5731f5c7c1946c1#3b00d31acda877aab400fd21c5731f5c7c1946c1"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=fba1c490454f109b4be40da9d7f8bbd677eb7fde#fba1c490454f109b4be40da9d7f8bbd677eb7fde"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3523,7 +3523,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-apple"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=3b00d31acda877aab400fd21c5731f5c7c1946c1#3b00d31acda877aab400fd21c5731f5c7c1946c1"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=fba1c490454f109b4be40da9d7f8bbd677eb7fde#fba1c490454f109b4be40da9d7f8bbd677eb7fde"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3773,7 +3773,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-platform"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=3b00d31acda877aab400fd21c5731f5c7c1946c1#3b00d31acda877aab400fd21c5731f5c7c1946c1"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=fba1c490454f109b4be40da9d7f8bbd677eb7fde#fba1c490454f109b4be40da9d7f8bbd677eb7fde"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -3929,7 +3929,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-wgpu"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=3b00d31acda877aab400fd21c5731f5c7c1946c1#3b00d31acda877aab400fd21c5731f5c7c1946c1"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=fba1c490454f109b4be40da9d7f8bbd677eb7fde#fba1c490454f109b4be40da9d7f8bbd677eb7fde"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3957,7 +3957,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=3b00d31acda877aab400fd21c5731f5c7c1946c1#3b00d31acda877aab400fd21c5731f5c7c1946c1"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=fba1c490454f109b4be40da9d7f8bbd677eb7fde#fba1c490454f109b4be40da9d7f8bbd677eb7fde"
 dependencies = [
  "accesskit",
  "accesskit_windows",

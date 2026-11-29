@@ -97,6 +97,7 @@ fn the_floating_bar_sits_above_the_gesture_strip_without_taking_a_row(
                     SizeClass::Compact,
                     &safe,
                     false,
+                    1.0,
                     _window,
                     |_, _, _| {},
                 ))
@@ -286,7 +287,9 @@ fn the_reading_page_is_told_about_the_safe_areas_too() {
 /// 只在真机上读成「书是从右边来的」—— 而这是外壳里唯一一个方向不该靠猜的数。
 #[test]
 fn the_exit_pages_right_and_the_entry_comes_from_the_left() {
-    use super::{FOLLOW, LEAVE, NavOperation, PresencePhase, nav_offset};
+    use super::motion::{FOLLOW, LEAVE, nav_offset};
+    use gpui_kit::base::NavOperation;
+    use gpui_kit::base::motion::PresencePhase;
 
     let width = 400.0;
     // 返回的起步：出场那页还在原位、还满不透明。
@@ -349,7 +352,8 @@ fn the_exit_pages_right_and_the_entry_comes_from_the_left() {
 /// 「书一边出现一边往右 drift 走」与「书退到一半又停住不动」。这一层专门钉两头各一次。
 #[test]
 fn the_layer_reads_presence_and_writes_distance_apart() {
-    use super::{LEAVE, PresencePhase, layer_offset};
+    use super::motion::{LEAVE, layer_offset};
+    use gpui_kit::base::motion::PresencePhase;
 
     let width = 400.0;
     // 进场：还没在场 = 还在右外 `LEAVE`；完全在场 = 回到原位、满不透明。
@@ -380,6 +384,35 @@ fn the_layer_reads_presence_and_writes_distance_apart() {
         let (shift, _) = layer_offset(PresencePhase::Entering, present, width);
         assert!(shift <= last, "进场时读数 {present} 这一层反而更往右了");
         last = shift;
+    }
+}
+
+/// 回归门：书盖上来时导航必须跟着阅读层的时钟淡掉；时钟没挂书时照常满不透明。
+/// 接反了会在进书时先亮一下再灭、退书时先灭再亮 —— 只读真机才看得见的一记闪。
+#[test]
+fn the_nav_fades_with_the_reading_layer_presence() {
+    use super::motion::nav_opacity;
+    use gpui_kit::base::motion::{MotionStatus, PresencePhase, PresenceSample};
+
+    let sample = |phase, progress| PresenceSample {
+        phase,
+        progress,
+        status: MotionStatus::Finished,
+    };
+
+    assert_eq!(nav_opacity(None), 1.0);
+    assert_eq!(nav_opacity(Some(sample(PresencePhase::Entering, 0.0))), 1.0);
+    assert_eq!(nav_opacity(Some(sample(PresencePhase::Present, 1.0))), 0.0);
+    assert_eq!(nav_opacity(Some(sample(PresencePhase::Exiting, 1.0))), 0.0);
+    assert_eq!(nav_opacity(Some(sample(PresencePhase::Absent, 0.0))), 1.0);
+
+    for step in 0..=10 {
+        let progress = step as f32 / 10.0;
+        let alpha = nav_opacity(Some(sample(PresencePhase::Entering, progress)));
+        assert!(
+            (0.0..=1.0).contains(&alpha),
+            "进度 {progress} 时导航不透明度 {alpha} 跑出了 0..=1"
+        );
     }
 }
 
@@ -2378,6 +2411,52 @@ pub(super) mod booted {
             })
             .expect("窗口应能渲染"),
             "阅读层 occlude 之后，正文中心的一击仍该开底栏"
+        );
+    }
+
+    /// 开书盖布下一帧收回，reduced-motion 下一帧都不挂。盖布本身没有 hitbox，
+    /// 不挡点击那一条由 `reading_layer_still_receives_clicks_when_it_occludes` 钉。
+    #[gpui_kit::test]
+    fn opening_a_book_reveals_the_real_page_after_one_frame(cx: &mut TestAppContext) {
+        let (handle, shell) = boot(cx, false);
+        open_test_reading(&shell, cx);
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .expect("窗口应能渲染");
+        assert!(
+            cx.update_window(handle, |_, window, _| {
+                window.try_find("reader-open-veil").is_some()
+            })
+            .expect("窗口应能渲染"),
+            "首帧该有开书盖布，底下是真正在预热的首屏字形"
+        );
+
+        cx.update_window(handle, |_, window, cx| window.simulate_next_frame(cx))
+            .expect("窗口应能渲染");
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .expect("窗口应能渲染");
+        assert!(
+            cx.update_window(handle, |_, window, _| {
+                window.try_find("reader-open-veil").is_none()
+            })
+            .expect("窗口应能渲染"),
+            "下一帧盖布必须收回，露出预热好的正文"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn reduced_motion_skips_the_open_book_veil(cx: &mut TestAppContext) {
+        let (handle, shell) = boot(cx, false);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        open_test_reading(&shell, cx);
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .expect("窗口应能渲染");
+        assert!(
+            cx.update_window(handle, |_, window, _| {
+                window.try_find("reader-open-veil").is_none()
+            })
+            .expect("窗口应能渲染"),
+            "reduced-motion 不挂开书盖布"
         );
     }
 

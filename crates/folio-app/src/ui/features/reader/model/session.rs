@@ -254,6 +254,10 @@ pub struct ReaderSession {
     /// 外壳进场横移的当前位移（逻辑像素）。捕获层按 `-enter_shift` 抵消它，
     /// 于是进书 280 ms 期间也能按最终位置烘页，不必等层停稳。
     pub(in crate::ui::features::reader) enter_shift: f32,
+    /// 这一趟开书的第一屏字形还欠一次真帧预热。正文每帧本来就会把首屏字形
+    /// `paint_glyph_with_mode` 进图集；阅读页拿这面旗在该帧上罩一张纸色盖布，
+    /// 下一帧才揭开，预热就不另造假的字形、也不在 render 之外手动栅格化。
+    pub(crate) open_prewarm: bool,
     /// 页面网格的顶点与索引缓存。它们只由页宽页高决定，每帧重造那近 1 MB 是纯浪费。
     pub(in crate::ui::features::reader) curl_mesh: Option<CurlMesh>,
     /// 烘那张页纹理**那一刻**，页框左上角落在窗口里的哪儿（逻辑像素）。
@@ -737,6 +741,7 @@ impl ReaderSession {
             captured_size: None,
             page_box: PageBox::default(),
             enter_shift: 0.0,
+            open_prewarm: false,
             curl_mesh: None,
             curl_bake_origin: Rc::new(Cell::new(None)),
             capture_committed: Rc::new(Cell::new(None)),
@@ -941,6 +946,7 @@ impl ReaderSession {
             captured_size: None,
             page_box: PageBox::default(),
             enter_shift: 0.0,
+            open_prewarm: false,
             curl_mesh: None,
             curl_bake_origin: Rc::new(Cell::new(None)),
             capture_committed: Rc::new(Cell::new(None)),
@@ -1101,6 +1107,17 @@ impl ReaderSession {
     /// 构造与 `open_book` 之间那一小段，不能变成一屏。
     pub fn has_book(&self) -> bool {
         !matches!(self.source, Source::Empty) || self.content_version.opening.is_some()
+    }
+
+    /// 首屏预热这一趟能不能收布：可重排书要等后台排版落到当前键那一代，
+    /// 否则第一帧只有纸色，盖布一撤就先露白、字随后才到。定版式没有排版链，
+    /// 页图由自己的图集就绪门管，这里不替它等。
+    pub(crate) fn open_prewarm_ready(&self) -> bool {
+        match &self.source {
+            Source::Book(book) => book.document().is_current(),
+            Source::Empty => false,
+            Source::Fixed(_) => true,
+        }
     }
 
     /// 当前那本书的只读借用；兜底那一行与定版式书都没有「可重排的书」，返回 `None`。

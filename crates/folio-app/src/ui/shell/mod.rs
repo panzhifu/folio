@@ -7,6 +7,7 @@
 //! 干净态那两条带按容器贴，跳出去的就是那条进度带。分成两层之后，架面的盒子从头到尾不因读书
 //! 而变，进出的动画里再没有东西可跳（取舍见 [`ReadingLayer`]）。
 
+mod motion;
 pub mod navigation;
 pub mod stealth;
 
@@ -15,7 +16,7 @@ use std::time::Duration;
 use folio_core::Library;
 use folio_core::infra::config::{Appearance, Logging};
 use gpui_kit::base::motion::{Presence, PresencePhase, PresenceSample, TransitionId};
-use gpui_kit::base::{NavMotion, NavOperation, NavPage, NavStack, NavStackEvent, NavStackState};
+use gpui_kit::base::{NavMotion, NavPage, NavStack, NavStackEvent, NavStackState};
 use gpui_kit::component::{ActiveTheme, ThemeMode, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, AppLifecyclePhase, Context, ElementId, Entity,
@@ -37,6 +38,7 @@ use crate::ui::host;
 use crate::ui::services::config::ConfigHolder;
 use crate::ui::services::stealth as stealth_service;
 use crate::ui::services::storage;
+use motion::{layer_offset, nav_offset, nav_opacity};
 use navigation::{Destination, FoldTracker, SizeClass, navigation};
 
 // `OnBackInvokedCallback` 也翻成 escape，绑住它就接住返回。
@@ -149,12 +151,6 @@ use crate::ui::services::motion::{NAV_TRANSITION, nav_transition};
 #[cfg(test)]
 use crate::ui::services::motion::{nav_duration_for, turn_duration_for, turn_over_for};
 
-/// 画在上面那一张在转场里走的距离，按视口宽的比例。
-const LEAVE: f32 = 0.35;
-/// 底下一张走的距离：只走这一小段。两张同向、不同速才读成「一摞纸被抽走」，
-/// 走同样的量就是两张卡片各自平移。
-const FOLLOW: f32 = 0.12;
-
 /// 外壳占在正文之外的那两层：应用内导航栏画不画，系统级沉浸态要不要。
 ///
 /// 成对存而不是散成两个字段，是因为转场期间要把**整对**冻住（见 [`AppShell::chrome_frozen`]）：
@@ -197,58 +193,6 @@ struct ReadingLayer {
 /// 阅读层那一张元素的时钟键：按实体分，换一本书就是新的一次进入。
 fn reading_layer_id(page: &Entity<ReadingPage>) -> TransitionId {
     TransitionId::from(ElementId::from(("reading-layer", page.entity_id())))
-}
-
-/// 一页在转场中的横向位移与不透明度。
-///
-/// 抽成纯函数是为了钉住**方向**：返回时正文往右走、架面从左外滑回来；进书正好反过来。
-/// 接反了不报错，只会在真机上读成「书是从右边来的」，而这一层是宿主测试唯一摸得到的地方。
-///
-/// `progress` 是 `NavStack` 已经过完缓动的那个数：0 = 刚起步，1 = 动完。
-fn nav_offset(
-    operation: NavOperation,
-    phase: PresencePhase,
-    progress: f32,
-    width: f32,
-) -> (f32, f32) {
-    match (operation, phase) {
-        // 返回：被弹掉的那一张画在上面，往右走满 `LEAVE` 并淡出。全场只有它淡 —— 它是唯一
-        // 一张「身后露出别的东西」的，淡入的那一张身后只有外壳背景。
-        (NavOperation::Pop, PresencePhase::Exiting) => (width * LEAVE * progress, 1.0 - progress),
-        (NavOperation::Pop, PresencePhase::Entering) => (-width * FOLLOW * (1.0 - progress), 1.0),
-        // 进书：新那一张从右外走满 `LEAVE` 盖上来，底下那一张往左退 `FOLLOW`，两张都不淡。
-        (NavOperation::Push | NavOperation::Replace, PresencePhase::Entering) => {
-            (width * LEAVE * (1.0 - progress), 1.0)
-        }
-        (NavOperation::Push | NavOperation::Replace, PresencePhase::Exiting) => {
-            (-width * FOLLOW * progress, 1.0)
-        }
-        // 栈定住的时候 `NavStack` 给的是 `Present` 且 `operation` 为 `None`，走不到这里；
-        // 这一支只负责把 match 补全，不让漏档变成编译期的猜测。
-        _ => (0.0, 1.0),
-    }
-}
-
-/// 阅读层在进出那一段里的位移与不透明度。
-///
-/// `Presence` 报的是「还有多在场」（进场 0→1、退场 1→0），而 [`nav_offset`] 要的是「这一趟
-/// 走了多远」—— 进场那一段两者同向，退场那一段正好相反。这一格就是把两句话接对头的地方：
-/// 接反了不报错，画面是「书一边出现一边往右 drift 走」。
-///
-/// 定住（`Present` / `Absent`）时一个样式都不加。
-fn layer_offset(phase: PresencePhase, present: f32, width: f32) -> (f32, f32) {
-    match phase {
-        PresencePhase::Exiting => nav_offset(
-            NavOperation::Pop,
-            PresencePhase::Exiting,
-            1.0 - present,
-            width,
-        ),
-        PresencePhase::Entering => {
-            nav_offset(NavOperation::Push, PresencePhase::Entering, present, width)
-        }
-        _ => (0.0, 1.0),
-    }
 }
 
 /// 转场里的那一页该摆在哪。
@@ -912,7 +856,9 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let stack = cx.new(|_| NavStackState::new());
-        let session = ReaderSession::with_document(doc, prefs, None, None, locator, cx);
+        let mut session = ReaderSession::with_document(doc, prefs, None, None, locator, cx);
+        // 宿主测试入口不经过 `open_book`，但盖布这条链要按真开书那样走一帧。
+        session.open_prewarm = true;
         let reader = cx.new(|_| session);
         let page = cx.new(|cx| ReadingPage::new(reader, stack.downgrade(), cx));
         stack.update(cx, |state, cx| {
@@ -1302,6 +1248,7 @@ impl AppShell {
         size: SizeClass,
         safe: &host::Insets,
         folded: bool,
+        opacity: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -1312,6 +1259,7 @@ impl AppShell {
             size,
             safe,
             folded,
+            opacity,
             window,
             move |destination, window, cx| {
                 entity.update(cx, |this, cx| this.go(destination, window, cx))
@@ -1416,6 +1364,7 @@ impl Render for AppShell {
         // 转场在跑的时候画面上还是**改变之前**那一对，理由见 [`AppShell::chrome_frozen`]。
         let chrome = self.chrome_frozen.unwrap_or(wanted);
         self.chrome_painted = chrome;
+        let nav_alpha = nav_opacity(reading_sample);
         let ChromeState {
             nav_gone,
             immersive,
@@ -1526,8 +1475,15 @@ impl Render for AppShell {
                 // 勾选，退路只有这一条栏上那颗「退出」。
                 if selecting {
                     page = page.child(self.selection_bar(&safe, cx));
-                } else if !nav_gone {
-                    page = page.child(self.nav(size, &safe, self.nav.folded(), window, cx));
+                } else if !nav_gone && nav_alpha > 0.0 {
+                    page = page.child(self.nav(
+                        size,
+                        &safe,
+                        self.nav.folded(),
+                        nav_alpha,
+                        window,
+                        cx,
+                    ));
                 }
                 page.into_any_element()
             } else {
@@ -1539,7 +1495,16 @@ impl Render for AppShell {
                     .bg(cx.theme().background)
                     .text_color(cx.theme().foreground);
                 if !nav_gone {
-                    row = row.child(self.nav(size, &safe, self.nav.folded(), window, cx));
+                    // 侧栏占布局行：书盖满时也不撤，只淡到 0 —— 撤掉会让底下那一屏在
+                    // 退场最后一段横向抖一下，而那一段读者正好看得见。
+                    row = row.child(self.nav(
+                        size,
+                        &safe,
+                        self.nav.folded(),
+                        nav_alpha,
+                        window,
+                        cx,
+                    ));
                 }
                 row = row.child(
                     div()

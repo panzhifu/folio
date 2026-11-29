@@ -33,6 +33,7 @@ pub(super) fn bottom_bar<F>(
     current: Destination,
     bottom: f32,
     folded: bool,
+    opacity: f32,
     window: &mut Window,
     on_select: F,
 ) -> impl IntoElement
@@ -76,6 +77,9 @@ where
         .right(px(NAV_MARGIN))
         .bottom(px(bottom))
         .h(px(BAR_HEIGHT))
+        // 阅读层压过来时由外壳交下来的淡出进度；`opacity` 只改绘制，命中由上层那层
+        // `occlude()` 接管，全然不见时外壳不再摆这一条。
+        .opacity(opacity)
         .flex()
         .items_center()
         // 四格内侧再收 4：选中那颗胶囊不贴到圆角上。

@@ -39,6 +39,23 @@ cargo-ndk 4.x 作为链接器外壳是正常行为，错误看后续 clang/ld.ll
 
 **不主动查看手机，也不主动驱动它。** 装完包就停：不启动、不点按、不滑动、不截图，界面由用户自己看。用户**在同一条指令里明确要求**截图/查看时才做那一次（默认走 `.agents/skills/scrcpy-android` 的虚拟显示；用户另说「直接截主屏」才用 `adb exec-out screencap`），做完立刻停手，不顺势接着导航 —— 没有新的明确指令就不再看第二眼。`adb shell input` 只允许打到虚拟显示（`-d <display>`），绝不操作用户主屏。编译通过、装包成功、进程活着，都不等于「可以看一眼」。
 
+## 本机 fork 与依赖源码
+
+本机自用仓库都放在 `/home/noke/Code`。Folio 的 Cargo 构建**不直接使用这些工作树**，而是按根清单和 `crates/folio-app/Cargo.toml` 里的 `git` + `rev` 从 `~/.cargo/git/checkouts/` 取源码；改依赖源码时先改这里的 fork，再推送并同步 rev，不直接改 Cargo checkout，也不提交仓库外 path 覆盖。临时验证的 path 覆盖只放在本地未入库的 Cargo 配置（用户级配置或 `target/scratch` 下的 `--config` 文件），不改仓库清单。
+
+| 路径 | 远端 | 角色 | 本机现状 |
+| --- | --- | --- | --- |
+| `/home/noke/Code/folio` | `ssh://git@github.com/panzhifu/folio.git` | 本应用仓库 | 当前工作区所在仓库 |
+| `/home/noke/Code/gpui-folio` | `ssh://git@github.com/panzhifu/gpui-folio.git` | `gpui-pre` 五包与 `folio-curl` 的 fork；翻页、页面捕获、字体补丁 | 分支 `upgrade-0.3.14`，HEAD `fba1c49`，已推送；WGPU/Metal 的不透明 quad 直通按层裁剪、深度下标从本层全局起点计算，`upgrade-0.3.12` 分支保持原样 |
+| `/home/noke/Code/gpui-kit` | origin `ssh://git@github.com/longbridge/gpui-kit`；fork `git@github.com:panzhifu/gpui-kit.git` | UI Kit 与主题资产 | 分支 `main`，HEAD `70dadc38`，干净；pin `e71205c` 已在本地 |
+| `/home/noke/Code/gpui-mobile` | origin `git@github.com:itsbalamurali/gpui-mobile.git`；fork `ssh://git@github.com/panzhifu/gpui-mobile.git` | Android/iOS 平台层，提供 `gpui-pre-mobile` | 分支 `ohos-completion`，HEAD `0c99752`，`Cargo.toml` 有未提交改动；当前 pin `cd55ed2` 不在本地对象库 |
+| `/home/noke/Code/gpui-pre-wgpu` | `ssh://git@github.com/panzhifu/gpui-pre-wgpu.git` | 独立 WGPU 快照，当前不参与 Folio 构建 | 分支 `main`，HEAD `617a933`，干净 |
+| `/home/noke/Code/gpui-ohos` | `ssh://git@github.com/ohos-rs/gpui-ohos` | 上游 OHOS 克隆，非自用 fork | 分支 `main`，HEAD `324abb3` |
+
+`gpui-folio` 的五条 `[patch.crates-io]` 与 `folio-curl` 必须固定同一 rev；`gpui-kit` 与 `gpui-mobile` 的升级要同步核对它们使用的 `gpui-pre` 快照。修改渲染器前先确认目标 rev 已在工作树对象库中；若不在，说明当前工作树是旧快照，不能直接拿它当 `Cargo.toml` 里 pin 的源码。
+
+`upgrade-0.3.14` 分支已推送，根清单五条与 `folio-curl` 的 rev 固定为 `fba1c49`；该 rev 含捕获层裁剪与字形深度修复。不要再使用 `target/scratch` 的本地 path 覆盖构建发布包。
+
 ## 版本控制
 
 约定使用 jj/git colocated；先确认实际 checkout 是否有 `.jj/` 及 jj 命令。环境不符时说明，不自动初始化或切换。

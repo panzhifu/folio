@@ -9,7 +9,7 @@ use folio_core::infra::config::Mode;
 use folio_core::net::ai::{AiError, Ask};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::NavStackState;
-use gpui_kit::base::motion::{Spring, spring};
+use gpui_kit::base::motion::{Easing, Presence, Spring, Transition, TransitionId, spring};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::{Popover, PopoverState};
@@ -45,6 +45,7 @@ use crate::ui::foundation::reading_theme;
 use crate::ui::platform;
 use crate::ui::services::config::ConfigHolder;
 use crate::ui::services::l10n::{tf, tr};
+use crate::ui::services::motion::{nav_duration_for, nav_transition};
 
 /// 阅读页这一帧的正文调色板。根底色（纸）与兜底文字色都从它取 ——
 /// 壳主题只管浮上来的那几层界面，不再管纸。
@@ -111,6 +112,7 @@ const LISTEN_FOLLOW: Duration = Duration::from_millis(380);
 const LISTEN_HAND_OVER: Duration = Duration::from_secs(4);
 
 /// 听书屏底部那两块（语速、章进度与两颗跳转钮）单独成子模块，见 [`listen_controls`]。
+mod cards;
 mod listen_controls;
 
 /// 还没念完过一句时的兜底语速（字/秒，1× 档）。真机实测跨引擎能差三倍
@@ -169,6 +171,10 @@ pub struct ReadingPage {
     /// 外壳进场横移的当前位移（逻辑像素）。捕获层要把这一格抵消掉，才能在整个
     /// 280 ms 进场期间按**最终位置**烘页，而不是等层停稳。
     pub(in crate::ui::features::reader) enter_shift: f32,
+    /// 开书那一趟的纸色盖布是否已经在等下一帧收回。`ReaderSession::open_prewarm`
+    /// 为真期间正文照常把首屏字形画进图集，这一层只负责盖住它，动画走完再揭开。
+    /// 这面旗只防重复排下一帧回调，不决定盖布在不在场（在场与否每帧读会话）。
+    open_veil_clearing: bool,
     /// 顶上那条系统状态栏 / 挖孔占掉多高（逻辑像素）。见 [`shell::reading_top_inset`]。
     ///
     /// 外壳**不**推整层（两种纸都从窗口 0 起，见 `shell::reading_overlay`），所以这一段
@@ -347,6 +353,7 @@ impl ReadingPage {
             reader,
             reserve: Reserve::ZERO,
             enter_shift: 0.0,
+            open_veil_clearing: false,
             top_inset: 0.0,
             bottom_inset: 0.0,
             stack,
@@ -1459,7 +1466,7 @@ impl ReadingPage {
                         // 内容**每帧现建**：Pending → Done 的变化不需要有人敲这一层，
                         // 会话一 notify 重画自然带过来；元素也不是 Clone，闭包里重建
                         // 是唯一不撒谎的写法。
-                        .content(move |_, _, cx| translation_card(&reader, cx)),
+                        .content(move |_, _, cx| cards::translation_card(&reader, cx)),
                 )
                 .into_any_element(),
         )
@@ -1502,7 +1509,7 @@ impl ReadingPage {
                                 .min_w(px(0.))
                                 .min_h(px(0.)),
                         )
-                        .content(move |_, _, cx| dictionary_card(&reader, cx)),
+                        .content(move |_, _, cx| cards::dictionary_card(&reader, cx)),
                 )
                 .into_any_element(),
         )
@@ -1542,7 +1549,7 @@ impl ReadingPage {
                                 .min_w(px(0.))
                                 .min_h(px(0.)),
                         )
-                        .content(move |_, _, cx| draft_card(&reader, cx)),
+                        .content(move |_, _, cx| cards::draft_card(&reader, cx)),
                 )
                 .into_any_element(),
         )
@@ -1591,7 +1598,7 @@ impl ReadingPage {
                                 .min_w(px(0.))
                                 .min_h(px(0.)),
                         )
-                        .content(move |_, _, cx| ai_card(&reader, &page, cx)),
+                        .content(move |_, _, cx| cards::ai_card(&reader, &page, cx)),
                 )
                 .into_any_element(),
         )
@@ -2077,10 +2084,48 @@ impl Render for ReadingPage {
         // 才是「这一层是临时抬起来的」的正确读法，而当初那句「让那 172 像素反而让人以为
         // 还能点」的担心对顶栏不成立 —— 抬上来之后它是真能点。
         let toc_up = toc_open && chrome_open;
+        let chrome_sample = Presence::new(
+            TransitionId::from((
+                gpui_kit::ElementId::from(("reader-chrome", cx.entity().entity_id())),
+                "presence",
+            )),
+            chrome_open,
+        )
+        .transition(nav_transition(cx))
+        .sample(window, cx);
+        let chrome_alpha = chrome_sample.progress;
+        // 淡入淡出只改绘制，不改几何：顶栏、底栏各自把 opacity 挂在绝对定位的那一层
+        // 上。早先给底栏套 `div().opacity()` 的做法把 `bottom_0/left_0/right_0` 的锚点
+        // 挪到了 0×0 的包装 div 上，底栏因此整个不见 —— 别再包回来。
+        // 全透那一帧 `should_render()` 为假，整条不挂。
         // 自动跑着时，浮层里摆的是自动那条工具栏（速度 + 退出），普通底栏整个让位 ——
         // 不是底栏之上再叠一张小卡。自动被别处停掉（滚了一下 / 听书起念 / 读到书末）
         // 时这一格当场变 false，下一帧底栏自己回来，不必逐个停自动的入口补一句。
         let auto_on = self.reader.read(cx).auto_on();
+        // 开书盖布：正文照常出元素树，首屏字形这一帧真进图集；盖布只用不透明度
+        // 把「书刚翻开」这件事讲出来。短到 140 ms，reduced-motion 下直接是终态，
+        // 一帧都不挂。它不推任何几何，所以不会和外壳那一趟 280 ms 横移打架。
+        // 结束那一帧再揭，宁可在纸色里多待一会儿，也别让预热没做完的字露出来。
+        let open_prewarm = self.reader.read(cx).open_prewarm;
+        let veil_transition = if nav_duration_for(
+            cx.reduce_motion(),
+            crate::ui::foundation::theme::calm_motion(),
+        )
+        .is_zero()
+        {
+            Transition::new(Duration::ZERO)
+        } else {
+            Transition::new(Duration::from_millis(140)).easing(Easing::EaseOut)
+        };
+        let veil_sample = Presence::new(
+            TransitionId::from((
+                gpui_kit::ElementId::from(("reader-open-veil", cx.entity().entity_id())),
+                "presence",
+            )),
+            open_prewarm,
+        )
+        .transition(veil_transition)
+        .sample(window, cx);
         let column = div()
             .absolute()
             .top_0()
@@ -2099,18 +2144,19 @@ impl Render for ReadingPage {
                 ),
             )
             // 干净态读数带在会话里画；这里只管浮层。目录开着时顶栏已抬到遮罩之上（`toc_up`）。
-            .when(self.chrome.is_open() && !quiet && !toc_up, |this| {
-                this.child(self.top_bar(window, cx)).child(if auto_on {
-                    self.auto_bar(cx)
-                } else {
-                    self.bottom_bar(cx)
-                })
+            .when(chrome_sample.should_render() && !toc_up, |this| {
+                this.child(self.top_bar(chrome_alpha, window, cx))
+                    .child(if auto_on {
+                        self.auto_bar(chrome_alpha, cx)
+                    } else {
+                        self.bottom_bar(chrome_alpha, cx)
+                    })
             })
-            .when(self.chrome.is_open() && !quiet && toc_up, |this| {
+            .when(chrome_sample.should_render() && toc_up, |this| {
                 this.child(if auto_on {
-                    self.auto_bar(cx)
+                    self.auto_bar(chrome_alpha, cx)
                 } else {
-                    self.bottom_bar(cx)
+                    self.bottom_bar(chrome_alpha, cx)
                 })
             });
         let paper = reading_palette(cx);
@@ -2126,6 +2172,21 @@ impl Render for ReadingPage {
             })
             .text_color(paper.fg)
             .child(column);
+        // 盖布只盖到正文那一栏，目录/设置那几层挂在它上面（见下面）。它是最后一层
+        // 正文装饰：没有点击、没有手势、没有几何，只有纸色淡出。reduced-motion 下
+        // Presence 是稳定的 Present（progress=1），这一格整条不挂。
+        if veil_sample.should_render() && veil_sample.progress < 1.0 {
+            root = root.child(
+                div()
+                    .id("reader-open-veil")
+                    .test_support()
+                    .absolute()
+                    .inset_0()
+                    .bg(paper.bg)
+                    .opacity(1.0 - veil_sample.progress)
+                    .into_any_element(),
+            );
+        }
         // 目录那一屏最后挂：`anchored` 层按登记的先后决定谁在上面，它盖的是整块窗口，
         // 顶栏底栏因此压在遮罩下面（让那 172 像素反而会让读者以为底栏还能点，而那一击的
         // 真实归属是遮罩）。它每帧都构造，收着时也构造 —— 弹簧的采样在里面（见
@@ -2145,7 +2206,7 @@ impl Render for ReadingPage {
                     .top_0()
                     .left_0()
                     .right_0()
-                    .child(self.top_bar(window, cx)),
+                    .child(self.top_bar(chrome_alpha, window, cx)),
             );
         }
         // 脚注弹层压在目录之上、图片查看器之下：它是「从正文里抬起来的一张小纸」，
@@ -2211,626 +2272,22 @@ impl Render for ReadingPage {
         // 听书那一屏压在所有弹层与图片查看器之上：它是一块整窗的专用屏，开着的时候
         // 底下那些浮层都不该再露出来。亮度那一层照旧最上面（它说的是「这块屏」）。
         root = root.children(self.listen_overlay(window, cx));
+        // 盖布揭掉不靠定时器：排版落到当前这一代后才排下一帧回调，回调跑在那一帧
+        // 绘制前，把会话那面旗收掉并 notify。早一步揭开会在首屏字形还没画过时露白；
+        // 排版没就绪时根本不排，等后台排版那一帧自己 notify 进来。
+        // `on_next_frame` 自己制造帧需求，不从 render 里 notify。
+        if open_prewarm && !self.open_veil_clearing && self.reader.read(cx).open_prewarm_ready() {
+            self.open_veil_clearing = true;
+            cx.on_next_frame(window, |this, _, cx| {
+                this.open_veil_clearing = false;
+                this.reader.update(cx, |reader, cx| {
+                    reader.open_prewarm = false;
+                    cx.notify();
+                });
+            });
+        }
         root.children(scrim)
     }
-}
-
-/// 翻译弹层的卡片本体。弹层开着时**每帧现建**：状态（待译 / 到手 / 失败）从会话
-/// 现读，目标语言从配置现读 —— 换语言那一下只写配置并重发请求，这里自然跟上。
-/// 引擎名照实摆着：gtx 是非合同接口，读者该知道这份译文出自谁。
-/// 问 AI 那张卡。头部那颗下拉换的是**问法**（三档，见 `folio_core::net::ai::Ask`），
-/// 换一次重新问一遍 —— 这一族不落缓存，所以「换一档」就是一次真请求，界面上不装作免费。
-fn ai_card(
-    reader: &Entity<ReaderSession>,
-    page: &Entity<ReadingPage>,
-    cx: &mut Context<PopoverState>,
-) -> AnyElement {
-    let ai_reader = reader.clone();
-    // 当前那一档在**建卡这一刻**读一次就够：菜单每次打开重建的是勾选项，而这张卡本身
-    // 每帧重建（见 `translation_card` 上那条同样的话），闭包里再借 `reader` 就会让
-    // 借用检查把它的生命周期拖进闭包。
-    let current_ask = reader.read(cx).ai.as_ref().map(|state| state.ask);
-    let ask_menu = move |menu: PopupMenu, _: &mut Window, _cx: &mut Context<PopupMenu>| {
-        let mut menu = menu.min_w(px(200.));
-        for ask in Ask::ALL {
-            let item_reader = ai_reader.clone();
-            menu = menu.item(
-                PopupMenuItem::new(tr(_cx, ask_label_key(ask)).to_string())
-                    .checked(Some(ask) == current_ask)
-                    .on_click(move |_, _, cx| {
-                        item_reader.update(cx, |reader, cx| reader.set_ai_ask(ask, cx))
-                    }),
-            );
-        }
-        menu
-    };
-    let Some(state) = reader.read(cx).ai.as_ref() else {
-        // 弹层开着而状态没了（返回键刚收掉那一帧）：画一张空卡比 panic 诚实。
-        return div().into_any_element();
-    };
-    let excerpt: SharedString = {
-        let mut head: String = state.source.chars().take(120).collect();
-        if state.source.chars().count() > 120 {
-            head.push('…');
-        }
-        head.into()
-    };
-    let body = match &state.status {
-        AiStatus::Pending => div()
-            .py_3()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(tr(cx, "reader.ai.pending")),
-        // 流式途中：已到的字边到边画，底下挂一颗「停止」—— 取消在传输的块边界生效，
-        // 已到的字不回滚（见 `model::ai`）。
-        AiStatus::Streaming { text } => {
-            let stop_reader = reader.clone();
-            v_flex()
-                .gap_2()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().foreground)
-                        .child(text.clone()),
-                )
-                .child(
-                    h_flex().gap_2().child(
-                        Button::new("ai-stop")
-                            .ghost()
-                            .small()
-                            .label(tr(cx, "reader.ai.stop").to_string())
-                            .on_click(move |_, _, cx| {
-                                stop_reader.update(cx, |reader, cx| reader.stop_ai(cx))
-                            }),
-                    ),
-                )
-        }
-        AiStatus::Done { text, tokens } => v_flex()
-            .gap_1()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().foreground)
-                    .child(text.clone()),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(state.label.clone()),
-                    )
-                    .children(tokens.map(|count| {
-                        let count = count.to_string();
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(tf(cx, "reader.ai.tokens", &[("n", &count)]))
-                    })),
-            ),
-        AiStatus::Failed(error) => {
-            // 配置档的错误（没配好 / 密钥被拒 / 配额）光重试没有用，加一颗「去设置」。
-            let config_tier = matches!(
-                error,
-                AiError::NotConfigured(_)
-                    | AiError::MissingKey
-                    | AiError::Unauthorized
-                    | AiError::Quota
-            );
-            let retry_reader = reader.clone();
-            let settings_reader = reader.clone();
-            let settings_page = page.clone();
-            v_flex()
-                .gap_2()
-                .child(
-                    div()
-                        .py_1()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(tf(
-                            cx,
-                            "reader.ai.failed",
-                            &[("reason", &error.to_string())],
-                        )),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("ai-retry")
-                                .ghost()
-                                .small()
-                                .label(tr(cx, "reader.ai.retry").to_string())
-                                .on_click(move |_, _, cx| {
-                                    retry_reader.update(cx, |reader, cx| reader.retry_ai(cx))
-                                }),
-                        )
-                        .children(config_tier.then(|| {
-                            let settings_reader = settings_reader.clone();
-                            let settings_page = settings_page.clone();
-                            Button::new("ai-settings")
-                                .ghost()
-                                .small()
-                                .label(tr(cx, "reader.ai.go_settings").to_string())
-                                .on_click(move |_, _, cx| {
-                                    settings_reader.update(cx, |reader, cx| reader.close_ai(cx));
-                                    settings_page.update(cx, |page, cx| page.open_settings(cx));
-                                })
-                        })),
-                )
-        }
-    };
-    let close_reader = reader.clone();
-    let close_label = tr(cx, "reader.ai.dismiss");
-    v_flex()
-        .w(TRANSLATION_CARD_W)
-        .gap_2()
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap_1()
-                .child(
-                    Button::new("ai-ask")
-                        .ghost()
-                        .small()
-                        .label(tr(cx, ask_label_key(state.ask)).to_string())
-                        .accessibility_label(tr(cx, "reader.ai.ask"))
-                        .dropdown_menu_with_anchor(Anchor::TopLeft, ask_menu),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(state.label.clone()),
-                )
-                .child(
-                    Button::new("ai-close")
-                        .ghost()
-                        .small()
-                        .icon(IconName::X)
-                        .tooltip(close_label.clone().to_string())
-                        .accessibility_label(close_label)
-                        .on_click(move |_, _, cx| {
-                            close_reader.update(cx, |reader, cx| reader.close_ai(cx))
-                        }),
-                ),
-        )
-        .child(
-            // 引文与答案同住一条滚动区，头部钉在它外面：换问法那颗下拉在哪儿都够得着。
-            div()
-                .id("reader-ai-scroll")
-                .max_h(px(280.0))
-                .overflow_y_scrollbar()
-                .child(
-                    v_flex()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .line_clamp(2)
-                                .text_color(cx.theme().muted_foreground)
-                                .child(excerpt),
-                        )
-                        .child(body),
-                ),
-        )
-        .into_any_element()
-}
-
-/// 卡片本体。四档状态画四样东西，其中「解开了但切不动」那一档**没有**「用上」那颗按钮：
-/// 判据是引擎按整本书算出来的章数与中位字数（`novel::draft::Preview::is_usable`），
-/// 摆一颗会写坏配置的按钮比不摆更坏 —— 那条规则会全局生效，而这本书只是没切出来。
-fn draft_card(reader: &Entity<ReaderSession>, cx: &mut Context<PopoverState>) -> AnyElement {
-    let Some(state) = reader.read(cx).rules_draft.as_ref() else {
-        // 弹层开着而状态没了（返回键刚收掉那一帧）：画一张空卡比 panic 诚实。
-        return div().into_any_element();
-    };
-    let head = match &state.status {
-        DraftStatus::Pending => v_flex().gap_1().child(
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(tr(cx, "reader.draft.pending")),
-        ),
-        DraftStatus::Ready {
-            draft,
-            preview,
-            usable,
-        } => {
-            let shape = match draft.marker.kind {
-                MatchKind::Regex => draft
-                    .marker
-                    .pattern
-                    .as_deref()
-                    .unwrap_or_default()
-                    .to_string(),
-                MatchKind::Literal => draft.marker.text.as_deref().unwrap_or_default().to_string(),
-            };
-            let measure = tf(
-                cx,
-                "reader.draft.preview",
-                &[
-                    ("chapters", &preview.chapters.to_string()),
-                    ("median", &preview.median_body_chars.to_string()),
-                ],
-            );
-            let titles = preview.titles.join(" · ");
-            let body = v_flex()
-                .gap_1()
-                // 理由与形状：读者先认「它说的是不是我这本」，再看那条模式。
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().foreground)
-                        .child(draft.reason.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(draft.marker.name.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .child(shape),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().foreground)
-                        .child(measure),
-                );
-            let body = if titles.is_empty() {
-                body
-            } else {
-                body.child(
-                    div()
-                        .text_xs()
-                        .line_clamp(2)
-                        .text_color(cx.theme().muted_foreground)
-                        .child(tf(cx, "reader.draft.titles", &[("titles", &titles)])),
-                )
-            };
-            if *usable {
-                body.child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("draft-apply")
-                                .label(tr(cx, "reader.draft.apply").to_string())
-                                .primary()
-                                .on_click({
-                                    let apply = reader.clone();
-                                    move |_, _, cx| {
-                                        apply
-                                            .update(cx, |reader, cx| reader.apply_chapter_rules(cx))
-                                    }
-                                }),
-                        )
-                        .child(
-                            Button::new("draft-keep-away")
-                                .ghost()
-                                .label(tr(cx, "reader.draft.dismiss").to_string())
-                                .on_click({
-                                    let away = reader.clone();
-                                    move |_, _, cx| {
-                                        away.update(cx, |reader, cx| reader.close_rules_draft(cx))
-                                    }
-                                }),
-                        ),
-                )
-            } else {
-                body.child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(tr(cx, "reader.draft.unusable")),
-                )
-            }
-        }
-        DraftStatus::Applied { name } => {
-            v_flex()
-                .gap_1()
-                .child(div().text_sm().text_color(cx.theme().foreground).child(tf(
-                    cx,
-                    "reader.draft.applied",
-                    &[("name", name)],
-                )))
-        }
-        DraftStatus::Failed(reason) => v_flex().gap_1().child(
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(tf(cx, "reader.draft.failed", &[("reason", reason)])),
-        ),
-    };
-    let close_label = tr(cx, "reader.draft.close");
-    let close_reader = reader.clone();
-    v_flex()
-        .w(TRANSLATION_CARD_W)
-        .gap_2()
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap_1()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(tr(cx, "reader.draft.title")),
-                )
-                .child(
-                    Button::new("draft-close")
-                        .ghost()
-                        .small()
-                        .icon(IconName::X)
-                        .tooltip(close_label.clone().to_string())
-                        .accessibility_label(close_label)
-                        .on_click(move |_, _, cx| {
-                            close_reader.update(cx, |reader, cx| reader.close_rules_draft(cx))
-                        }),
-                ),
-        )
-        .child(head)
-        .into_any_element()
-}
-
-/// 三档问法的文案键。住在界面这一侧：键名是文案的事，core 那边只管提示词。
-fn ask_label_key(ask: Ask) -> &'static str {
-    match ask {
-        Ask::Explain => "reader.ai.ask.explain",
-        Ask::Terms => "reader.ai.ask.terms",
-        Ask::Plain => "reader.ai.ask.plain",
-    }
-}
-
-fn dictionary_card(reader: &Entity<ReaderSession>, cx: &mut Context<PopoverState>) -> AnyElement {
-    let Some(state) = reader.read(cx).dictionary.as_ref() else {
-        // 弹层开着而状态没了（返回键刚收掉的那一帧）：画一张空卡比 panic 诚实。
-        return div().into_any_element();
-    };
-    let close_label = tr(cx, "reader.dict.dismiss");
-    let body = match &state.status {
-        DictionaryStatus::Pending => div()
-            .py_3()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(tr(cx, "reader.dict.pending")),
-        DictionaryStatus::Done { hits } if hits.is_empty() => div()
-            .py_3()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(tf(cx, "reader.dict.empty", &[("word", &state.query)])),
-        DictionaryStatus::Done { hits } => v_flex().gap_3().children(hits.iter().map(|hit| {
-            v_flex()
-                .gap_1()
-                .child(
-                    h_flex()
-                        .items_baseline()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(hit.word.clone()),
-                        )
-                        .children(hit.phonetic.clone().map(|phonetic| {
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(phonetic)
-                        })),
-                )
-                .child(div().text_sm().child(hit.meaning.clone()))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(hit.source.clone()),
-                )
-        })),
-        DictionaryStatus::Failed(reason) => div()
-            .py_3()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(tf(cx, "reader.dict.failed", &[("reason", reason)])),
-    };
-    let close_reader = reader.clone();
-    v_flex()
-        .w(DICTIONARY_CARD_W)
-        .gap_2()
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(tr(cx, "reader.dictionary")),
-                )
-                .child(div().flex_1())
-                .child(
-                    Button::new("dictionary-close")
-                        .ghost()
-                        .small()
-                        .icon(IconName::X)
-                        .tooltip(close_label.clone().to_string())
-                        .accessibility_label(close_label)
-                        .on_click(move |_, _, cx| {
-                            close_reader.update(cx, |reader, cx| reader.close_dictionary(cx))
-                        }),
-                ),
-        )
-        .child(
-            div()
-                .id("reader-dictionary-scroll")
-                .max_h(px(320.0))
-                .overflow_y_scrollbar()
-                .child(body),
-        )
-        .into_any_element()
-}
-
-fn translation_card(reader: &Entity<ReaderSession>, cx: &mut Context<PopoverState>) -> AnyElement {
-    let current_lang = translation::target_lang(cx);
-    let language_label: SharedString = translation::LANGUAGES
-        .iter()
-        .find(|(code, _)| *code == current_lang)
-        .map(|(_, label)| (*label).into())
-        .unwrap_or_else(|| current_lang.clone().into());
-    let close_label = tr(cx, "reader.translation.dismiss");
-    // 语言下拉的选中态在菜单每次打开时重建（builder 是 `Fn`），当前码从配置现读；
-    // 换一档 = 写配置 + 源文原样重译，命令在会话里（`set_translation_lang`）。
-    let lang_reader = reader.clone();
-    let lang_menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
-        let current = translation::target_lang(cx);
-        let mut menu = menu.min_w(px(180.));
-        for (code, label) in translation::LANGUAGES {
-            let (item_reader, item_code) = (lang_reader.clone(), *code);
-            menu = menu.item(
-                PopupMenuItem::new(*label)
-                    .checked(*code == current)
-                    .on_click(move |_, _, cx| {
-                        item_reader
-                            .update(cx, |reader, cx| reader.set_translation_lang(item_code, cx))
-                    }),
-            );
-        }
-        menu
-    };
-    let Some(translation) = reader.read(cx).translation.as_ref() else {
-        // 弹层开着而状态没了（返回键刚收掉的那一帧）：画一张空卡比 panic 诚实。
-        return div().into_any_element();
-    };
-    let excerpt: SharedString = {
-        let mut head: String = translation.source.chars().take(120).collect();
-        if translation.source.chars().count() > 120 {
-            head.push('…');
-        }
-        head.into()
-    };
-    let body = match &translation.status {
-        TranslationStatus::Pending => div()
-            .py_3()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(tr(cx, "reader.translation.pending")),
-        TranslationStatus::Done {
-            text,
-            detected,
-            cached,
-        } => v_flex()
-            .gap_1()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().foreground)
-                    .child(text.clone()),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(match detected {
-                                Some(code) => {
-                                    tf(cx, "reader.translation.detected", &[("lang", &code)])
-                                }
-                                None => translation.engine.clone(),
-                            }),
-                    )
-                    .when(*cached, |row| {
-                        row.child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(tr(cx, "reader.translation.cached")),
-                        )
-                    }),
-            ),
-        TranslationStatus::Failed(reason) => div()
-            .py_3()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(tf(cx, "reader.translation.failed", &[("reason", reason)])),
-    };
-    let close_reader = reader.clone();
-    // 卡的表面（底色、描边、投影、12 内边距）由 `Popover` 的 `appearance` 给，这里不再
-    // 叠第二份 —— 从前这里也来一份 `popover_style` + `p_3`，于是「卡里还有一层卡」，
-    // 里外两圈投影与描边各画一遍，读起来像弹窗里又浮了一层。
-    v_flex()
-        .w(TRANSLATION_CARD_W)
-        .gap_2()
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap_1()
-                .child(
-                    Button::new("translation-lang")
-                        .ghost()
-                        .small()
-                        .label(language_label.to_string())
-                        .accessibility_label(language_label)
-                        .dropdown_menu_with_anchor(Anchor::TopLeft, lang_menu),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(translation.engine.clone()),
-                )
-                .child(
-                    Button::new("translation-close")
-                        .ghost()
-                        .small()
-                        .icon(IconName::X)
-                        .tooltip(close_label.clone().to_string())
-                        .accessibility_label(close_label)
-                        .on_click(move |_, _, cx| {
-                            close_reader.update(cx, |reader, cx| reader.close_translation(cx))
-                        }),
-                ),
-        )
-        .child(
-            // 引文与译文同住一条滚动区，头部钉在它外面：换语言的那颗下拉在哪儿都够得着。
-            div()
-                .id("reader-translation-scroll")
-                .max_h(px(280.0))
-                .overflow_y_scrollbar()
-                .child(
-                    v_flex()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .line_clamp(2)
-                                .text_color(cx.theme().muted_foreground)
-                                .child(excerpt),
-                        )
-                        .child(body),
-                ),
-        )
-        .into_any_element()
 }
 
 #[cfg(test)]

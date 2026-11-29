@@ -27,12 +27,15 @@ const TOP_GAP: f32 = 8.0;
 /// 卡片收起/放回的那一程（与底栏同一档缓动）。
 const FOLD_DURATION: Duration = Duration::from_millis(240);
 
+// 八格都是「这一帧的侧栏」输入；再包一层结构体只是把同一组数换个地方摆。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn side_nav<F>(
     cx: &mut App,
     current: Destination,
     card: bool,
     safe_top: f32,
     folded: bool,
+    opacity: f32,
     window: &mut Window,
     on_select: F,
 ) -> impl IntoElement
@@ -71,6 +74,8 @@ where
         // 列比卡片宽两倍 margin：卡片左右居中落在列里，整列的高度归内容让出来。
         div()
             .id("folio-nav")
+            // 阅读层压过来时的淡出交给外壳那一份时钟；占位列不动，只让这一张卡透掉。
+            .opacity(opacity)
             .w(px(NAV_WIDTH + NAV_MARGIN * 2.0))
             .h_full()
             .flex()
@@ -87,6 +92,7 @@ where
     } else {
         embedded(cx)
             .id("folio-nav")
+            .opacity(opacity)
             .w(px(NAV_WIDTH))
             .h_full()
             .pt(px(safe_top + TOP_GAP))

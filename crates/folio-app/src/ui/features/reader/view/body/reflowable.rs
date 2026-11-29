@@ -1477,7 +1477,7 @@ impl ReaderSession {
             if scenes.is_empty() {
                 continue;
             }
-            let mut element = GlyphsElement::new();
+            let mut element = GlyphsElement::new().with_clip_shift(offset);
             let mut column = div().size_full().relative();
             let mut overlays = Vec::new();
             let mut backdrops = Vec::new();

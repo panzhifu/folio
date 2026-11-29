@@ -284,6 +284,12 @@ pub struct GlyphsElement {
     /// 这一份是**捕获层里的副本**，不是上屏那一份：`paint` 的耗时并进本帧那一份账，不另发
     /// 一条 perf 记录（见 `perf::log_capture_paint`）。
     capture: bool,
+    /// 逐字形 CSS `overflow` 裁剪框要跟着纸面一起挪的位移（窗口坐标）。
+    ///
+    /// `Scene::build` 把裁剪框算在**静止纸面**上；跟手翻页那几帧整张纸由外层 `div` 平移，
+    /// 字形跟着走而 mask 不跟着走，字一离开静止框就被裁掉。捕获副本不带这个位移 ——
+    /// 纹理按静止坐标烘，捕获层自己再按 `CaptureLayer.dx` 摆。
+    clip_shift: Point<Pixels>,
 }
 
 impl Element for GlyphsElement {
@@ -370,6 +376,10 @@ impl Element for GlyphsElement {
         // tile 号更大，就会排到字之后，把笔画内部冲淡（细笔画看上去像单独变了色）。
         // 层外的 primitive 各自递增 `order`，天然落在这一层之下，与入队顺序一致。
         //
+        // `run.clip` 来自静止纸面，纸在动时先按 `clip_shift` 挪到当前位置，再交给
+        // `with_content_mask` 与窗口自己的 mask 取交。不挪的后果就是纸走、字走、裁剪框
+        // 不走，文字在平移中整段消失（div 那一层早就按 `reader-paper-clip` 放开过）。
+        let shifted_clip = |clip: Bounds<Pixels>| self.shifted_clip(clip);
         // 只有带影子的 run 付这笔钱（真书里就是标题那几行），其余 run 一次都不多插。
         // `overflow` 的裁剪框对影子同样成立：文字投影到框外也是溢出，不能只裁字形。
         for run in &self.runs {
@@ -378,6 +388,7 @@ impl Element for GlyphsElement {
             }
             let __t = crate::ui::features::reader::model::perf::Timer::start();
             if let Some(mask) = run.clip {
+                let mask = shifted_clip(mask);
                 window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
                     paint_shadows(window, bounds.origin, run);
                 });
@@ -393,6 +404,7 @@ impl Element for GlyphsElement {
                     __glyphs += paint_run(window, bounds.origin, run, &mut synthetic_bold);
                 };
                 if let Some(mask) = run.clip {
+                    let mask = shifted_clip(mask);
                     window.with_content_mask(Some(ContentMask { bounds: mask }), paint);
                 } else {
                     paint(window);
@@ -432,7 +444,18 @@ impl GlyphsElement {
             selection: SelectionVisual::default(),
             reader: None,
             capture: false,
+            clip_shift: point(px(0.0), px(0.0)),
         }
+    }
+
+    /// 设置纸面相对静止坐标的位移。只有上屏那一份要挪：CSS `overflow` 的 mask 在
+    /// `Scene::build` 里按静止页算，而这一帧整张纸由外层 `div` 平移。捕获副本留在
+    /// 静止坐标里烘纹理，捕获层自己的位移由 `CaptureLayer.dx` 负责。
+    pub(in crate::ui::features::reader) fn with_clip_shift(mut self, offset: (f32, f32)) -> Self {
+        if !self.capture {
+            self.clip_shift = point(px(offset.0), px(offset.1));
+        }
+        self
     }
 
     /// 添一条留在书上的痕迹。那块矩形已是它本身（实线与高亮带差的是高与透明度，
@@ -475,7 +498,15 @@ impl GlyphsElement {
             selection: SelectionVisual::default(),
             reader: None,
             capture: true,
+            clip_shift: point(px(0.0), px(0.0)),
         }
+    }
+
+    /// 绘制时逐字形 `overflow` mask 该用的那块矩形：把静止框按这一份的
+    /// `clip_shift` 挪到纸面当前位置。测试钉这条式子（绘制场景 TestWindow 看不到），
+    /// 生产路径里影子与字形都经它取 mask。
+    pub(in crate::ui::features::reader) fn shifted_clip(&self, clip: Bounds<Pixels>) -> Bounds<Pixels> {
+        Bounds::new(clip.origin + self.clip_shift, clip.size)
     }
 
     /// 这一份收了几条字形 run。给「捕获副本里到底有没有字」那一条门用：
@@ -760,11 +791,53 @@ mod tests {
     use super::bold::wants_synthetic_bold_when;
     use super::decorations::shadow_copies;
     use super::{
-        decoration_y,
+        GlyphRun, GlyphsElement, decoration_y,
         marks::{WAVE_LENGTH, wave_half_waves},
     };
     use folio_core::content::format::css::computed::TextShadow;
-    use gpui_kit::{Font, FontWeight, Pixels, px};
+    use gpui_kit::{Bounds, Font, FontWeight, Pixels, SharedString, point, px, size};
+
+    /// 跟手平移时逐字形 `overflow` 裁剪框要跟着纸走。`Scene::build` 算的是静止页坐标，
+    /// 纸由外层 `div` 平移；mask 留在原地就会把移出去的字整段裁掉。
+    #[test]
+    fn the_overflow_mask_follows_the_moving_paper() {
+        let clip = Bounds::new(point(px(30.0), px(40.0)), size(px(120.0), px(18.0)));
+        let moved = GlyphsElement::new().with_clip_shift((-48.5, 12.0));
+        assert_eq!(
+            moved.shifted_clip(clip).origin,
+            point(px(-18.5), px(52.0)),
+            "mask 得和纸一起走，不然平移时文字消失"
+        );
+        assert_eq!(moved.shifted_clip(clip).size, clip.size, "只挪框，不改大小");
+
+        let still = GlyphsElement::new();
+        assert_eq!(still.shifted_clip(clip).origin, clip.origin, "静止页不能挪");
+    }
+
+    /// 捕获副本按静止坐标烘进纹理，平移由 `CaptureLayer.dx` 负责，不能把这一帧
+    /// 的位移再烘一次，否则翻页纹理里的字会偏。
+    #[test]
+    fn a_capture_copy_keeps_its_masks_still() {
+        let clip = Bounds::new(point(px(30.0), px(40.0)), size(px(120.0), px(18.0)));
+        let run = GlyphRun::new(SharedString::from("字"), Font::default(), 16.0)
+            .clipped_to(Some(clip));
+        let source = {
+            let mut element = GlyphsElement::new().with_clip_shift((40.0, -8.0));
+            element.extend([run]);
+            element
+        };
+        let copy = source.capture_copy().with_clip_shift((40.0, -8.0));
+        assert_eq!(
+            copy.shifted_clip(clip).origin,
+            clip.origin,
+            "捕获副本的 mask 不能跟着纸走"
+        );
+        assert_eq!(
+            source.shifted_clip(clip).origin,
+            point(px(70.0), px(32.0)),
+            "上屏那一份仍要跟着纸走"
+        );
+    }
 
     /// 波浪线的分段：永远是**偶数个半波**（整波），于是每条划线都起于中线、终于中线。
     ///

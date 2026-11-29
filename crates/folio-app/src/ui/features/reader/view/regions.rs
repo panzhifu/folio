@@ -37,6 +37,7 @@ impl ReadingPage {
     /// 抽屉自己带关闭键，点遮罩、按返回也都收得掉 —— 顶栏不再多一颗只做同一件事的开关。
     pub(in crate::ui::features::reader) fn top_bar(
         &self,
+        alpha: f32,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -104,7 +105,16 @@ impl ReadingPage {
         if let Some(fullscreen) = fullscreen {
             top_bar = top_bar.child(fullscreen);
         }
-        top_bar.into_any_element()
+        // 淡出时只改绘制，不改几何：包一层绝对定位容器会把顶栏从「从窗口顶边长出来」
+        // 变成「从这一层顶边长出来」，而两者此刻虽然重合，语义不该靠巧合。
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .opacity(alpha)
+            .child(top_bar)
+            .into_any_element()
     }
 
     /// 底栏：一块卡片，从上到下是「状态行 + 进度行 + 一排入口」。
@@ -112,10 +122,17 @@ impl ReadingPage {
     /// 这块卡片是常驻的三行，不再跟着展开的内容长高：从前「设置」那一格就地展开一块面板，
     /// 底栏因此有两张脸，而进度条与入口排在最底下，面板一展开就把它们顶到读者刚调完的那
     /// 几格下面。两块带档位的内容（目录、阅读设置）现在都是盖住整屏的底部弹层。
-    pub(in crate::ui::features::reader) fn bottom_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::ui::features::reader) fn bottom_bar(
+        &self,
+        alpha: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let radius = cx.theme().radius_lg;
         let card = v_flex()
             .id("reader-bottom-bar")
+            // 淡出只改绘制；栏自己就是绝对定位的那张卡，不能再套一层容器 —— 那会
+            // 把 `bottom_0/left_0/right_0` 的锚点挪到包装用的 0×0 div 上。
+            .opacity(alpha)
             // 底栏与顶栏同理：正文的 hitbox 是整屏的，不拦住空隙里的一击，它会顺着
             // 帧内的监听列表接着打到正文上，把刚切过去的面板当场收掉。滚动留着，
             // 读者从底栏那一片起手也要能滚字。
@@ -162,7 +179,11 @@ impl ReadingPage {
     ///
     /// 卡片壳与底栏完全同款（贴底、铺满、上圆角、让开系统手势条）：换的只是内容，
     /// 不是又浮起来一张小卡。
-    pub(in crate::ui::features::reader) fn auto_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::ui::features::reader) fn auto_bar(
+        &self,
+        alpha: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let radius = cx.theme().radius_lg;
         let speed = crate::ui::services::config::ConfigHolder::appearance(cx).auto_advance_speed;
         let (min, max) = chrome::AUTO_ADVANCE_RANGE;
@@ -243,6 +264,8 @@ impl ReadingPage {
         let page_exit = cx.entity().clone();
         v_flex()
             .id("reader-auto-bar")
+            // 与底栏同理：opacity 直接挂在绝对定位的卡片上，套一层容器会挪走锚点。
+            .opacity(alpha)
             // 与底栏同理：正文的 hitbox 是整屏的，不拦住空隙里的一击，它会顺着打到
             // 正文上把刚叫出来的这一条当场收掉。滚动留着。
             .block_mouse_except_scroll()

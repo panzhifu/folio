@@ -106,12 +106,18 @@ impl Destination {
 /// （[`FoldTracker]`），所以**四个目的地同一档行为**，不再是只有架面会收。浮起来的那两档
 /// （Compact 底栏、Medium 卡片）各自用弹簧把位移做出来；Expanded（桌面）不参与 ——
 /// 那是常驻导航，鼠标滚轮又频繁。
+///
+/// `opacity` 是书盖上来那 280ms 的淡出进度：1 = 常显，0 = 完全不见。书不在这一条栈上，
+/// 外壳拿阅读层同一份 `Presence` 时钟算它，于是进退场两边不会差一帧。
+// 八格都是「这一帧的导航」输入；再包一层结构体只是把同一组数换个地方摆。
+#[allow(clippy::too_many_arguments)]
 pub fn navigation<F>(
     cx: &mut App,
     current: Destination,
     size: SizeClass,
     safe: &host::Insets,
     folded: bool,
+    opacity: f32,
     window: &mut Window,
     on_select: F,
 ) -> impl IntoElement
@@ -124,15 +130,18 @@ where
             current,
             bar_offset(safe.bottom),
             folded,
+            opacity,
             window,
             on_select,
         )
         .into_any_element(),
-        SizeClass::Medium => {
-            side_nav(cx, current, true, safe.top, folded, window, on_select).into_any_element()
-        }
-        SizeClass::Expanded => {
-            side_nav(cx, current, false, safe.top, false, window, on_select).into_any_element()
-        }
+        SizeClass::Medium => side_nav(
+            cx, current, true, safe.top, folded, opacity, window, on_select,
+        )
+        .into_any_element(),
+        SizeClass::Expanded => side_nav(
+            cx, current, false, safe.top, false, opacity, window, on_select,
+        )
+        .into_any_element(),
     }
 }
