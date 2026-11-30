@@ -3189,6 +3189,30 @@ fn text_shadow_takes_a_list_and_rejects_broken_layers() {
     assert_eq!(page.styled.ignored, 2, "少位移与负模糊半径各计一条");
 }
 
+/// `-webkit-text-stroke` 一族：简写接住宽度与颜色，子属性只改对应那一格，
+/// 并可继承；写坏的值仍计入 ignored。
+#[test]
+fn text_stroke_parses_inherits_and_rejects_bad_values() {
+    let page = author(
+        "<div><p class=a>一</p><p class=b>二</p><p class=c>三</p><p class=d>四</p></div>",
+        "div { -webkit-text-stroke: 1px #123456 } \
+         .b { -webkit-text-stroke-width: 2px } \
+         .c { -webkit-text-stroke-color: #f00 } \
+         .d { -webkit-text-stroke: -webkit-text }",
+    );
+    let a = style(&page, class(&page, "a")).text_stroke.expect("继承来的描边");
+    assert_eq!(a.width, 1.0);
+    assert_eq!(a.color, Some(Color(0x12, 0x34, 0x56, 0xff)));
+    let b = style(&page, class(&page, "b")).text_stroke.expect("子属性保留继承色");
+    assert_eq!(b.width, 2.0);
+    assert_eq!(b.color, Some(Color(0x12, 0x34, 0x56, 0xff)));
+    let c = style(&page, class(&page, "c")).text_stroke.expect("子属性保留继承宽");
+    assert_eq!(c.width, 1.0);
+    assert_eq!(c.color, Some(Color(0xff, 0, 0, 0xff)));
+    assert!(style(&page, class(&page, "d")).text_stroke.is_some());
+    assert_eq!(page.styled.ignored, 1, "只有书里的怪写法计一条不认识");
+}
+
 /// 样式哈希要跟上新字段：漏了它，块级排版缓存会在改了影子之后仍读旧结果。
 #[test]
 fn the_style_hash_covers_text_shadows_and_border_radius() {

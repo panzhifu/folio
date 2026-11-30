@@ -403,6 +403,25 @@ impl std::hash::Hash for TextShadow {
     }
 }
 
+/// `-webkit-text-stroke` 的一层描边：线宽 + 颜色（可继承）。
+///
+/// 线宽在这一层折成 px（`em` 按元素自己的字号）。颜色 `None` = `currentColor`，
+/// 绘制时取本 run 的文字色。gpui fork 用同一张字形图集在少量偏移上重复绘制来近似
+/// CSS 描边；不改 shaping、字宽和命中，因此 1px 的出版书标题描边与真描边接近，
+/// 大宽度仍只是近似（见 `window::paint_glyph_with_stroke`）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextStroke {
+    pub width: f32,
+    pub color: Option<Color>,
+}
+
+impl std::hash::Hash for TextStroke {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.width.to_bits().hash(h);
+        self.color.hash(h);
+    }
+}
+
 /// 一个尺寸值。`none` 用 `Option::None` 表示。百分比不在此刻折算 —— 它要按**包含块
 /// 的宽度**来算，那是排版期才知道的数，见 [`Length::resolve`]。带百分比的字段都存
 /// 这个类型（外边距、内边距与 `text-indent` 在 CSS 里同样折算自包含块宽，真书上是大头），

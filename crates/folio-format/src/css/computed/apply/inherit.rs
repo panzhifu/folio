@@ -63,6 +63,9 @@ pub(crate) fn inherit_from(parent: &ComputedStyle) -> ComputedStyle {
         // `text-shadow` 在 CSS 里可继承，书里一般在 `<body>` 或标题规则上写一次就管一片。
         // 克隆的是一份 `Arc<[TextShadow]>`：没有影子的节点只加一次引用计数。
         text_shadows: parent.text_shadows.clone(),
+        // `-webkit-text-stroke` 在 WebKit 里可继承：简写或子属性写在标题容器上一次，
+        // 子文字都该描边。`TextStroke` 是 Copy 的两个标量。
+        text_stroke: parent.text_stroke,
         // `list-style-type` 在 CSS 2.1 里可继承，`<ol>` 的十进制就是靠这一行才落到
         // 每一个 `<li>` 上的（浏览器 UA 表写的是 `ol { list-style-type: decimal }`）。
         list_style_type: parent.list_style_type,

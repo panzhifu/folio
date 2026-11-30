@@ -264,6 +264,7 @@ impl Scene {
                             )
                             // 影子与装饰线同一条来路：`RunStyle` → `RowUnit` → 绘制层。
                             .shadowed(unit.text_shadows.clone())
+                            .stroked(unit.text_stroke)
                             // 着重号：颜色缺省跟字色，绘制层在每个非空白字形旁画点。
                             .emphasis(
                                 unit.emphasis,

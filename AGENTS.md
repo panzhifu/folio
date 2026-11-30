@@ -41,9 +41,23 @@ cargo-ndk 4.x 作为链接器外壳是正常行为，错误看后续 clang/ld.ll
 
 ## 本机 fork 与依赖源码
 
-本机自用仓库都放在 `/home/noke/Code`。Folio 的 Cargo 构建**不直接使用这些工作树**，而是按根清单和 `crates/folio-app/Cargo.toml` 里的 `git` + `rev` 从 `~/.cargo/git/checkouts/` 取源码；改依赖源码时先改这里的 fork，再推送并同步 rev，不直接改 Cargo checkout，也不提交仓库外 path 覆盖。临时验证的 path 覆盖只放在本地未入库的 Cargo 配置（用户级配置或 `target/scratch` 下的 `--config` 文件），不改仓库清单。
+两台开发机共同开发这个项目，本地路径不同：Windows 当前机器在 `D:\Github`，另一台 Linux 机器在 `/home/noke/Code`。Folio 的 Cargo 构建**不直接使用这些工作树**，而是按根清单和 `crates/folio-app/Cargo.toml` 里的 `git` + `rev` 从 `~/.cargo/git/checkouts/` 取源码；改依赖源码时先改对应机器上的 fork，再推送并同步 rev，不直接改 Cargo checkout，也不提交仓库外 path 覆盖。临时验证的 path 覆盖只放在本地未入库的 Cargo 配置（用户级配置或 `target/scratch` 下的 `--config` 文件），不改仓库清单。
+
+### Windows 当前机器（`D:\Github`）
 
 | 路径 | 远端 | 角色 | 本机现状 |
+| --- | --- | --- | --- |
+| `D:\Github\folio` | `ssh://git@ssh.github.com:443/panzhifu/folio.git` | 本应用仓库 | 当前工作区，基于远端 `main` `9464785` |
+| `D:\Github\gpui-folio` | `ssh://git@ssh.github.com:443/panzhifu/gpui-folio.git` | `gpui-pre` 五包与 `folio-curl` 的 fork；翻页、页面捕获、字体补丁 | 分支 `main`，HEAD `bae92a8`；含捕获层裁剪、字形深度修复、逐字形描边与 Windows 捕获 pass 编译修复 |
+| `D:\Github\gpui-kit` | `ssh://git@ssh.github.com:443/panzhifu/gpui-kit.git` | UI Kit 与主题资产 | 分支 `main`，HEAD `928c3eb7`；Folio 当前 pin `e71205c` |
+| `D:\Github\gpui-mobile` | `ssh://git@ssh.github.com:443/panzhifu/gpui-mobile.git` | Android/iOS 平台层，提供 `gpui-pre-mobile` | 分支 `line/gpui-pre`，HEAD `59be8d9`；有未提交 OHOS 改动，Folio 当前 pin `cd55ed2` 在 `main` |
+| `D:\Github\gpui-pre-wgpu` | `ssh://git@ssh.github.com:443/panzhifu/gpui-pre-wgpu.git` | 独立 WGPU 快照，当前不参与 Folio 构建 | 分支 `main`，HEAD `617a933`，干净 |
+| `D:\Github\hayro` | `ssh://git@ssh.github.com:443/panzhifu/hayro.git` | Folio 的 `hayro` fork | 分支 `main`，HEAD `cbfe8651`；Folio 当前 pin `41a8bb5` |
+| `D:\Github\gpui-ohos-upstream` | `ssh://git@ssh.github.com:443/ohos-rs/gpui-ohos.git` | 上游 OHOS 克隆，非自用 fork | 分支 `main`，HEAD `324abb3` |
+
+### Linux 另一台机器（`/home/noke/Code`，供在该机核对）
+
+| 路径 | 远端 | 角色 | 上次记录的状态 |
 | --- | --- | --- | --- |
 | `/home/noke/Code/folio` | `ssh://git@github.com/panzhifu/folio.git` | 本应用仓库 | 当前工作区所在仓库 |
 | `/home/noke/Code/gpui-folio` | `ssh://git@github.com/panzhifu/gpui-folio.git` | `gpui-pre` 五包与 `folio-curl` 的 fork；翻页、页面捕获、字体补丁 | 分支 `upgrade-0.3.14`，HEAD `fba1c49`，已推送；WGPU/Metal 的不透明 quad 直通按层裁剪、深度下标从本层全局起点计算，`upgrade-0.3.12` 分支保持原样 |
@@ -52,9 +66,9 @@ cargo-ndk 4.x 作为链接器外壳是正常行为，错误看后续 clang/ld.ll
 | `/home/noke/Code/gpui-pre-wgpu` | `ssh://git@github.com/panzhifu/gpui-pre-wgpu.git` | 独立 WGPU 快照，当前不参与 Folio 构建 | 分支 `main`，HEAD `617a933`，干净 |
 | `/home/noke/Code/gpui-ohos` | `ssh://git@github.com/ohos-rs/gpui-ohos` | 上游 OHOS 克隆，非自用 fork | 分支 `main`，HEAD `324abb3` |
 
-`gpui-folio` 的五条 `[patch.crates-io]` 与 `folio-curl` 必须固定同一 rev；`gpui-kit` 与 `gpui-mobile` 的升级要同步核对它们使用的 `gpui-pre` 快照。修改渲染器前先确认目标 rev 已在工作树对象库中；若不在，说明当前工作树是旧快照，不能直接拿它当 `Cargo.toml` 里 pin 的源码。
+`gpui-folio` 的五条 `[patch.crates-io]` 与 `folio-curl` 必须固定同一 rev；`gpui-kit` 与 `gpui-mobile` 的升级要同步核对它们使用的 `gpui-pre` 快照。修改渲染器前先确认目标 rev 已在工作树对象库中；若不在，说明当前工作树是旧快照，不能直接拿它当 `Cargo.toml` 里 pin 的源码。当前 Folio 固定 `gpui-folio` `bae92a8`、`gpui-kit` `e71205c`、`gpui-mobile` `cd55ed2`、`hayro` `41a8bb5`。
 
-`upgrade-0.3.14` 分支已推送，根清单五条与 `folio-curl` 的 rev 固定为 `fba1c49`；该 rev 含捕获层裁剪与字形深度修复。不要再使用 `target/scratch` 的本地 path 覆盖构建发布包。
+`gpui-folio` 的 `bae92a8` 已推送到 `main`；该 rev 含捕获层裁剪、字形深度修复、逐字形描边与 Windows 捕获 pass 编译修复。`upgrade-0.3.14` 分支仍停在 `fba1c49`。不要再使用 `target/scratch` 的本地 path 覆盖构建发布包。
 
 ## 版本控制
 

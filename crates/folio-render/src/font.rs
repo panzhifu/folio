@@ -8,7 +8,8 @@ use std::sync::Arc;
 use super::ports::Measure;
 use folio_format::css::computed::{
     Color, ComputedStyle, DecorationStyle, EmphasisPosition, EmphasisStyle, FontSmoothing,
-    FontStretch, TextCombine, TextShadow, TextTransform, Transform, Visibility, WritingMode,
+    FontStretch, TextCombine, TextShadow, TextStroke, TextTransform, Transform, Visibility,
+    WritingMode,
 };
 
 fn hash_length<H: std::hash::Hasher>(length: folio_format::css::computed::Length, state: &mut H) {
@@ -116,6 +117,8 @@ pub struct RunStyle {
     /// 共享一份 `Arc<[TextShadow]>` 而不是 `Vec`：`RunStyle` 每行每个 run 都要 clone 进
     /// `LineRun`（一章一万多次），有影子的 run 是极少数，空表克隆只加一次引用计数。
     pub text_shadows: Arc<[TextShadow]>,
+    /// `-webkit-text-stroke` 的描边宽度与颜色。`None` = 不画描边。
+    pub text_stroke: Option<TextStroke>,
     /// `text-emphasis` 着重号形状、颜色与位置（2026-11-23）。`None` 形状 = 不画。
     /// 绘制层在每个非空白字形旁画一个小圆点（实心/空心），位置由 `emphasis_position` 定。
     pub emphasis: EmphasisStyle,
@@ -159,6 +162,7 @@ impl std::hash::Hash for RunStyle {
         for shadow in self.text_shadows.iter() {
             shadow.hash(state);
         }
+        self.text_stroke.hash(state);
         (self.emphasis as u8).hash(state);
         self.emphasis_color.hash(state);
         (self.emphasis_position as u8).hash(state);
@@ -263,6 +267,7 @@ impl RunStyle {
             decoration_color: style.decoration_color,
             link: style.link,
             text_shadows: style.text_shadows.clone(),
+            text_stroke: style.text_stroke,
             emphasis: style.text_emphasis,
             emphasis_color: style.text_emphasis_color,
             emphasis_position: style.text_emphasis_position,
@@ -374,8 +379,9 @@ mod tests {
 
     use super::RunStyle;
     use folio_format::css::computed::{
-        Color, ComputedStyle, DecorationStyle, FontSmoothing, TextShadow,
+        Color, ComputedStyle, DecorationStyle, FontSmoothing, TextShadow, TextStroke,
     };
+    use crate::StyleArena;
 
     fn shadow(dy: f32) -> TextShadow {
         TextShadow {
@@ -407,6 +413,33 @@ mod tests {
         let plain = RunStyle::new(&ComputedStyle::default());
         assert!(plain.text_shadows.is_empty());
         assert_ne!(a, plain);
+    }
+
+    /// `-webkit-text-stroke` 进 run 样式并参与去重：不同宽度/颜色不能共用样式格。
+    #[test]
+    fn the_run_style_carries_text_stroke() {
+        let wide = ComputedStyle {
+            text_stroke: Some(TextStroke {
+                width: 1.0,
+                color: Some(Color(0, 0, 0, 255)),
+            }),
+            ..Default::default()
+        };
+        let wide_again = RunStyle::new(&wide);
+        let narrow = ComputedStyle {
+            text_stroke: Some(TextStroke {
+                width: 2.0,
+                color: Some(Color(0, 0, 0, 255)),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(wide_again, RunStyle::new(&wide));
+        assert_ne!(wide_again, RunStyle::new(&narrow));
+        let mut arena = StyleArena::new();
+        let wide_id = arena.intern(wide_again.clone());
+        assert_eq!(wide_id, arena.intern(wide_again));
+        assert_ne!(wide_id, arena.intern(RunStyle::new(&narrow)));
+        assert_eq!(RunStyle::new(&ComputedStyle::default()).text_stroke, None);
     }
 
     /// 平滑档进 run 样式并参与去重：绘制每一档拿不同的渲染模式。

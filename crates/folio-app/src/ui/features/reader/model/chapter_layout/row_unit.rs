@@ -6,7 +6,8 @@
 use std::sync::Arc;
 
 use folio_core::content::format::css::computed::{
-    Color, DecorationStyle, EmphasisPosition, EmphasisStyle, FontSmoothing, TextShadow, Transform,
+    Color, DecorationStyle, EmphasisPosition, EmphasisStyle, FontSmoothing, TextShadow, TextStroke,
+    Transform,
 };
 use folio_core::layout::{FontKey, Justify};
 use gpui_kit::SharedString;
@@ -47,6 +48,9 @@ pub struct RowUnit {
     /// `text-shadow` 与 `letter-spacing` 一样，是**逐 run** 的：CSS 里它可继承，
     /// 所以通常在块上写一次，但一条子元素的声明要能盖掉它。绘制层拿它画偏移副本。
     pub text_shadows: Arc<[TextShadow]>,
+    /// `-webkit-text-stroke` 描边。与 `text_shadows` 一样逐 run 传递，
+    /// 可在块上写一次由 CSS 继承到每个子片段。
+    pub text_stroke: Option<TextStroke>,
     /// CSS 声明的文字色。`None` = 书里没写，每帧落到主题前景。
     pub color: Option<Color>,
     /// 这一段在不在一条 `<a href>` 里（`ComputedStyle::link`）。`color` 为 `None` 时绘制层

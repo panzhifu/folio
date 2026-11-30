@@ -14,7 +14,7 @@ use super::{
     DecorationStyle, Direction, Display, EmphasisPosition, FlexDirection, FlexWrap, Hyphens,
     InlineVAlign, JustifyContent, JustifySelf, KNOWN_UNIMPLEMENTED, Length, ObjectFit, Overflow,
     Positioning, RubyAlign, RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign,
-    TextJustify, TextTransform, Visibility, WordBreak,
+    TextJustify, TextStroke, TextTransform, Visibility, WordBreak,
 };
 use crate::css::Declaration;
 use crate::css::features;
@@ -22,8 +22,8 @@ use crate::css::value::{
     box_side_px, box_sides, edge_length, parse_baseline_shift, parse_bleed, parse_border_radius,
     parse_break_when, parse_clear, parse_color, parse_count, parse_decoration, parse_float,
     parse_font_family_list, parse_font_size, parse_font_weight, parse_line_height,
-    parse_list_style, parse_text_shadow, parse_writing_mode, relative_weight, set_edge, set_length,
-    set_margin, set_min_length, set_px,
+    length_px, parse_list_style, parse_text_shadow, parse_text_stroke, parse_writing_mode,
+    relative_weight, set_edge, set_length, set_margin, set_min_length, set_px,
 };
 
 #[inline]
@@ -576,6 +576,50 @@ pub(super) fn apply(
             }
             None => false,
         },
+        // `-webkit-text-stroke` 简写：宽度 + 可选颜色，颜色按 CSS 写 currentcolor 时
+        // 留空交给绘制层落本 run 文字色。子属性只改对应那一格，简写未写到的子属性
+        // 按 CSS 初值（0 / currentcolor）；实现落在 fork 的逐字形绘制。
+        "-webkit-text-stroke" => match parse_text_stroke(value, own, root_px) {
+            Some(stroke) => {
+                style.text_stroke = Some(stroke);
+                true
+            }
+            None => false,
+        },
+        "-webkit-text-stroke-width" => {
+            match length_px(value, own, root_px) {
+                Some(width) if width >= 0.0 => {
+                    let stroke = style.text_stroke.get_or_insert(TextStroke {
+                        width: 0.0,
+                        color: None,
+                    });
+                    stroke.width = width;
+                    true
+                }
+                _ => false,
+            }
+        }
+        "-webkit-text-stroke-color" => {
+            if value.eq_ignore_ascii_case("currentcolor") {
+                let stroke = style.text_stroke.get_or_insert(TextStroke {
+                    width: 0.0,
+                    color: None,
+                });
+                stroke.color = None;
+                return true;
+            }
+            match parse_color(value) {
+                Some(color) => {
+                    let stroke = style.text_stroke.get_or_insert(TextStroke {
+                        width: 0.0,
+                        color: None,
+                    });
+                    stroke.color = Some(color);
+                    true
+                }
+                None => false,
+            }
+        }
         // `all: initial`：把**每一个**属性拉回初值（含继承来的那些）。
         // 近似一处：我们的 `display` 初值是 `Block`（CSS 是 `inline`），`li` 会退回块、
         // 浏览器会收掉标记。真书里这条只出现在页眉页脚重置里且紧跟 `display: block`，差不到屏上。

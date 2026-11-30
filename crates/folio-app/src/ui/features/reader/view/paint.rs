@@ -13,8 +13,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use folio_core::content::format::css::computed::{
-    DecorationStyle, EmphasisPosition, EmphasisStyle, FontSmoothing, TextShadow, Transform,
-    WritingMode,
+    DecorationStyle, EmphasisPosition, EmphasisStyle, FontSmoothing, TextShadow, TextStroke,
+    Transform, WritingMode,
 };
 use folio_core::infra::metrics::Metric;
 use folio_core::layout::{Justify, JustifyMode, cjk_latin_gap};
@@ -66,6 +66,8 @@ pub struct GlyphRun {
     /// 影子必须在整条 run 的字**之前**铺完：逐字「先影后字」会让后一个字的影子压住前一个
     /// 字的笔画，所以 [`paint_shadows`] 单独走一趟，且走在字形那一层之外。
     pub text_shadows: Arc<[TextShadow]>,
+    /// `-webkit-text-stroke` 的描边宽度与颜色；`None` 不画。
+    pub text_stroke: Option<TextStroke>,
     /// 这个 run 的 inline box 高（`font_size × line-height`），只用来定装饰线落点。
     /// gpui 的 `paint_line` 算基线与删除线都要它（[`decoration_y`]），`ShapedLine` 里没有。
     pub box_height: f32,
@@ -127,6 +129,7 @@ impl GlyphRun {
             decoration_style: DecorationStyle::Solid,
             decoration_color: None,
             text_shadows: Arc::default(),
+            text_stroke: None,
             // 默认按字号一档（UA 的 `line-height: normal` 近似）。真排版会用
             // `RunStyle::box_height()` 覆盖它，见 [`GlyphRun::in_box`]。
             box_height: font_size,
@@ -221,6 +224,12 @@ impl GlyphRun {
     /// `text-shadow` 的图层表，直接来自 `RunStyle`（场景层从 `RowUnit` 递过来）。
     pub fn shadowed(mut self, shadows: Arc<[TextShadow]>) -> Self {
         self.text_shadows = shadows;
+        self
+    }
+
+    /// `-webkit-text-stroke`：宽度与颜色直接来自 `RunStyle`。
+    pub fn stroked(mut self, stroke: Option<TextStroke>) -> Self {
+        self.text_stroke = stroke;
         self
     }
 
@@ -679,14 +688,33 @@ fn paint_run(
     let flow = run.flow;
     let (run_inline, run_cross) = flow.project(run.x, run.baseline);
     let embolden = bold::needs_synthetic_bold(window, &run.font, synthetic_bold);
+    let mode = rendering_mode(run.font_smoothing);
+    let stroke = run.text_stroke.map(|s| {
+        (
+            crate::ui::foundation::style::run_color(s.color, run.color).opacity(run.opacity),
+            px(s.width),
+        )
+    });
     let __t_glyph = crate::ui::features::reader::model::perf::Timer::start();
     let glyphs = for_each_glyph(run, &shaped, |x, y, shaped_run, glyph| {
         let at = point(origin.x + px(x), origin.y + px(y));
         // 单个字形画不出去（缺字形、图集满）不该让整帧失败：与 gpui 自己的
         // `paint_line` 一致，忽略即可。
-        let mode = rendering_mode(run.font_smoothing);
-        let _ =
-            window.paint_glyph_with_mode(at, shaped_run.font_id, glyph.id, font_size, ink, mode);
+        let _ = match stroke {
+            Some((stroke_color, stroke_width)) => window.paint_glyph_with_stroke(
+                at,
+                shaped_run.font_id,
+                glyph.id,
+                font_size,
+                ink,
+                mode,
+                stroke_color,
+                stroke_width,
+            ),
+            None => {
+                window.paint_glyph_with_mode(at, shaped_run.font_id, glyph.id, font_size, ink, mode)
+            }
+        };
         if embolden {
             // 没有粗体面时的假粗：同一字形再压一遍，水平错开 0.5px。
             // 只动绘制，不动 shaping / 行宽，所以不会因为「加粗」触发重排。

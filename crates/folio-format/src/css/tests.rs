@@ -832,7 +832,7 @@ fn runtime_state_pseudo_classes_parse_but_never_match() {
 }
 
 #[test]
-fn webkit_text_stroke_is_known_but_inert() {
+fn webkit_text_stroke_bad_value_is_unparsed() {
     use crate::css::computed::{DeclStatus, declaration_status};
     let base = ComputedStyle::default();
     let decl = crate::css::Declaration {
@@ -840,5 +840,5 @@ fn webkit_text_stroke_is_known_but_inert() {
         value: "-webkit-text".into(),
         important: false,
     };
-    assert_eq!(declaration_status(&decl, &base, 16.0), DeclStatus::Inert);
+    assert_eq!(declaration_status(&decl, &base, 16.0), DeclStatus::Unparsed);
 }

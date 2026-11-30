@@ -16,7 +16,7 @@
 use super::computed::{
     BackgroundAxis, BackgroundEdge, BackgroundPosition, BackgroundRepeat, BackgroundSize,
     BackgroundTile, BorderStyle, BreakWhen, Clear, Color, Float, Length, ListStyle, TextShadow,
-    WritingMode,
+    TextStroke, WritingMode,
 };
 
 /// `list-style-type` 的关键字表。认不出的关键字返回 `None`（计进 ignored），
@@ -548,6 +548,51 @@ pub(super) fn parse_text_shadow(
         });
     }
     Some(out)
+}
+
+/// `-webkit-text-stroke` 的简写：`<宽度> [颜色]?`，两个 token 可任意先后。
+///
+/// 宽度用与 `text-shadow` 相同的一套长度口径，颜色 `currentcolor` 存成 `None`，
+/// 绘制时落本 run 的文字色。样本书里的 `-webkit-text-stroke: -webkit-text`
+/// 既不是长度也不是颜色，返回 `None` 继续计 ignored。
+pub(super) fn parse_text_stroke(
+    value: &str,
+    font_size: f32,
+    root_font_size: f32,
+) -> Option<TextStroke> {
+    let mut width = None;
+    let mut color = None;
+    let mut saw_color = false;
+    for token in split_value_tokens(value.trim()) {
+        if token.eq_ignore_ascii_case("currentcolor") {
+            if saw_color {
+                return None;
+            }
+            saw_color = true;
+            color = None;
+            continue;
+        }
+        if let Some(rgba) = parse_color(&token) {
+            if saw_color {
+                return None;
+            }
+            saw_color = true;
+            color = Some(rgba);
+            continue;
+        }
+        if width.is_some() {
+            return None;
+        }
+        let px = length_px(&token, font_size, root_font_size)?;
+        if px < 0.0 {
+            return None;
+        }
+        width = Some(px);
+    }
+    Some(TextStroke {
+        width: width?,
+        color,
+    })
 }
 
 /// `border-style` 的取值。见 [`BorderStyle`]：只认四种，其余按没接住计数。

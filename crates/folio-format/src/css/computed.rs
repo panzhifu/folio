@@ -23,7 +23,7 @@ pub use types2::{
     BackgroundClip, BreakWhen, CellVAlign, Color, ColumnFill, ColumnSpan, Cursor, FontKerning,
     FontSmoothing, FontStretch, Hyphens, InlineVAlign, Length, Positioning, RubyAlign,
     RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextCombine, TextRendering, TextShadow,
-    TextTransform, WordBreak,
+    TextStroke, TextTransform, WordBreak,
 };
 pub use types3::{AlignContent, AlignItems, FlexDirection, FlexWrap, JustifyContent, JustifySelf};
 
@@ -740,6 +740,9 @@ pub struct ComputedStyle {
     /// 用 `Arc<[TextShadow]>` 而不是 `Vec`：`ComputedStyle` 每个 DOM 节点都克隆一份，
     /// 而绝大部分节点没有影子 —— 空表克隆只是一次引用计数；有影子时也是共享。
     pub text_shadows: Arc<[TextShadow]>,
+    /// `-webkit-text-stroke` 的描边宽度与颜色（可继承）。`None` = 没写，不画描边。
+    /// `width` 是 css px；子属性 `-webkit-text-stroke-width/color` 会与简写合并。
+    pub text_stroke: Option<TextStroke>,
     /// 词间额外宽度（px）。CSS 初值 `normal` 折成 0；它叠在**每个空格之后**，
     /// 所以折行与行宽都要算它（见 `layout::run_width`）。
     pub word_spacing: f32,
@@ -972,6 +975,7 @@ impl Default for ComputedStyle {
             top: None,
             bottom: None,
             text_shadows: Arc::from(Vec::new()),
+            text_stroke: None,
             word_spacing: 0.0,
             letter_spacing: 0.0,
             baseline_shift: 0.0,
@@ -1283,6 +1287,7 @@ impl std::hash::Hash for ComputedStyle {
         for shadow in self.text_shadows.iter() {
             shadow.hash(h);
         }
+        self.text_stroke.hash(h);
         (self.break_before as u8).hash(h);
         (self.break_after as u8).hash(h);
         self.break_inside_avoid.hash(h);
