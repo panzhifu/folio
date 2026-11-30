@@ -17,13 +17,14 @@ use derived::first_strong_direction;
 pub(super) use known::KNOWN_UNIMPLEMENTED;
 pub use types::{
     BackgroundAttachment, BackgroundAxis, BackgroundEdge, BackgroundLayer, BackgroundPosition,
-    BackgroundRepeat, BackgroundSize, BackgroundTile, BoxSizing, Clear, Float,
+    BackgroundRepeat, BackgroundSize, BackgroundTile, BoxSizing, Clear, Float, GradientStop,
+    LinearGradient,
 };
 pub use types2::{
     BackgroundClip, BreakWhen, CellVAlign, Color, ColumnFill, ColumnSpan, Cursor, FontKerning,
     FontSmoothing, FontStretch, Hyphens, InlineVAlign, Length, Positioning, RubyAlign,
     RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextCombine, TextRendering, TextShadow,
-    TextStroke, TextTransform, WordBreak,
+    TextStroke, TextTransform, WhiteSpace, WordBreak,
 };
 pub use types3::{AlignContent, AlignItems, FlexDirection, FlexWrap, JustifyContent, JustifySelf};
 
@@ -238,9 +239,8 @@ impl TextAlign {
 /// [`TextJustify::InterCharacter`]：它们要的都是「没有空格也要在字间摊开」，而
 /// ideograph 与 character 在这一层的差别（一个字 vs 一个字位）我们拿不到。
 ///
-/// **一期只让 `InterWord` 与 `None` 改变行为**（`InterWord` 只拉空格、`None` 关掉），
-/// 其余一律走默认口径「有空格拉空格，否则拉字间」—— 对纯中文段落，默认口径本就在字间摊，
-/// 与 `inter-ideograph` 同解。认得并入库的价值是让 `css-gap` 不再把它算成「不认识」。
+/// `InterWord` 只拉空格，`None` 关掉；`InterCharacter` 强制拉字间；`Auto` 按内容决定
+/// （有空格拉空格、否则拉字间）。三档的绘制/命中/选区都吃同一份 [`Justify`] 方案。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TextJustify {
     /// 初值：由排版层按内容定（有空格拉空格，否则拉字间）。
@@ -314,18 +314,75 @@ pub enum EmphasisStyle {
     FilledDot,
     /// `open dot` —— 空心圆点。
     OpenDot,
-    /// `filled circle` / `double-circle` / `triangle` / `sesame` 折成相应字形由绘制侧定。
+    /// `filled circle` / `circle` —— 大一号实心圆点。
     FilledCircle,
+    /// `double-circle` —— 同心双圈。
+    DoubleCircle,
+    /// `filled triangle` / `triangle` —— 三角。
     Triangle,
     Sesame,
 }
 
 /// `text-emphasis-position` 的横排 `over` / `under` 与竖排 `left` / `right`。
+///
+/// 单值 `over` / `under` 沿用 CSS 默认次轴 `right`；`over left` 这类双值用带后缀的变体
+/// 明确记住次轴。横排只看主轴，竖排只看次轴 —— 这是 CSS 的落地口径，不是「两个词都画」。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum EmphasisPosition {
     #[default]
-    Over,
-    Under,
+    OverRight,
+    OverLeft,
+    UnderRight,
+    UnderLeft,
+}
+
+impl EmphasisPosition {
+    /// 横排用的主轴：着重号在字的上方还是下方。
+    pub fn is_over(self) -> bool {
+        matches!(self, Self::OverRight | Self::OverLeft)
+    }
+
+    /// 竖排用的次轴：墨迹落在字的左侧还是右侧（默认 `right`）。
+    pub fn on_left(self) -> bool {
+        matches!(self, Self::OverLeft | Self::UnderLeft)
+    }
+
+    /// 单值 `over` / `under` 按 CSS 默认次轴 `right` 落位。
+    pub fn from_primary(primary: &str) -> Option<Self> {
+        match primary.to_ascii_lowercase().as_str() {
+            "over" => Some(Self::OverRight),
+            "under" => Some(Self::UnderRight),
+            _ => None,
+        }
+    }
+
+    /// 两段式位置：`over/under` 与 `left/right` 可按 CSS 的 `&&` 语法任意换序。
+    pub fn parse(value: &str) -> Option<Self> {
+        let words: Vec<_> = value.split_whitespace().collect();
+        match words.as_slice() {
+            [one] => Self::from_primary(one),
+            [a, b] => {
+                let primary = a.to_ascii_lowercase();
+                let secondary = b.to_ascii_lowercase();
+                let (primary, secondary) = if matches!(primary.as_str(), "over" | "under") {
+                    (primary, secondary)
+                } else {
+                    (secondary, primary)
+                };
+                if !matches!(secondary.as_str(), "left" | "right") {
+                    return None;
+                }
+                match (primary.as_str(), secondary.as_str()) {
+                    ("over", "left") => Some(Self::OverLeft),
+                    ("over", "right") => Some(Self::OverRight),
+                    ("under", "left") => Some(Self::UnderLeft),
+                    ("under", "right") => Some(Self::UnderRight),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
 }
 
 /// 一条 `box-shadow` / `outline` 用的颜色与尺寸（尺寸已折成 px）。
@@ -334,6 +391,8 @@ pub struct ShadowLayer {
     pub dx: f32,
     pub dy: f32,
     pub blur: f32,
+    /// 第四长度：外阴影把影子轮廓外扩、内阴影把内缘收缩，可为负。
+    pub spread: f32,
     /// `inset` 阴影（画在边框内）。
     pub inset: bool,
     pub color: Option<Color>,
@@ -606,9 +665,8 @@ pub struct ComputedStyle {
     pub paint_opacity: f32,
     /// `transform`：会建立层叠上下文的 2D 基本变换。不继承。
     pub transform: Option<Transform>,
-    /// `white-space: nowrap`：合并空白但不换行。与 `white_space_pre`（保留空白）正交，
-    /// 只影响断行：nowrap 时整段不换行。不继承外的语义按 CSS（它是可继承的，见 inherit_from）。
-    pub white_space_nowrap: bool,
+    /// `white-space`（可继承）：空白折叠/保留与段内软折行策略，见 [`WhiteSpace`]。
+    pub white_space: WhiteSpace,
     /// `text-decoration-style` / `-webkit-text-decoration-style` 与 `text-decoration-color`。不继承。
     pub decoration_style: DecorationStyle,
     pub decoration_color: Option<Color>,
@@ -767,10 +825,11 @@ pub struct ComputedStyle {
     ///
     /// 与 [`CellVAlign`] 是同一属性名的两副面孔：那一边管表格格，这一边管行内盒。
     pub inline_valign: InlineVAlign,
-    /// `text-decoration` 的下划线与删除线。绘制层用它画线；CSS 里装饰线**不计入行盒高**，
+    /// `text-decoration` 的三条线。绘制层用它画线；CSS 里装饰线**不计入行盒高**，
     /// 所以排版层只用它透传到 run 上。
     pub underline: bool,
     pub line_through: bool,
+    pub overline: bool,
     /// 这一格在不在一条 `<a href>` 里。**不是 CSS 属性**，是 DOM 的事实：书面样式表给不给链接
     /// 上色是作者的事，而「链接看着得像链接」是阅读器的事。
     ///
@@ -787,7 +846,6 @@ pub struct ComputedStyle {
     /// `cursor`：指针形状（可继承）。只被界面层消费 —— 它不改版面，也不改绘制，
     /// 只改「指针停在字上时该长什么样」。
     pub cursor: Cursor,
-    pub white_space_pre: bool,
     /// 尺寸六件套。作者写的数**含不含**边框与内边距由 [`ComputedStyle::box_sizing`] 定，
     /// 折算只走 [`ComputedStyle::content_size`]（四个落点共用）。落点分两条：
     ///
@@ -923,7 +981,7 @@ impl Default for ComputedStyle {
             opacity: 1.0,
             paint_opacity: 1.0,
             transform: None,
-            white_space_nowrap: false,
+            white_space: WhiteSpace::default(),
             decoration_style: DecorationStyle::default(),
             decoration_color: None,
             text_emphasis: EmphasisStyle::default(),
@@ -982,9 +1040,9 @@ impl Default for ComputedStyle {
             inline_valign: InlineVAlign::Baseline,
             underline: false,
             line_through: false,
+            overline: false,
             link: false,
             cursor: Cursor::Auto,
-            white_space_pre: false,
             width: None,
             min_width: None,
             max_width: None,
@@ -1133,7 +1191,7 @@ impl std::hash::Hash for ComputedStyle {
                 f(*y, h);
             }
         }
-        self.white_space_nowrap.hash(h);
+        self.white_space.hash(h);
         (self.decoration_style as u8).hash(h);
         self.decoration_color.hash(h);
         (self.text_emphasis as u8).hash(h);
@@ -1144,6 +1202,7 @@ impl std::hash::Hash for ComputedStyle {
             f(shadow.dx, h);
             f(shadow.dy, h);
             f(shadow.blur, h);
+            f(shadow.spread, h);
             shadow.inset.hash(h);
             shadow.color.hash(h);
         }
@@ -1223,6 +1282,30 @@ impl std::hash::Hash for ComputedStyle {
         self.background_layers.len().hash(h);
         for layer in &self.background_layers {
             layer.image.hash(h);
+            match &layer.gradient {
+                None => 0u8.hash(h),
+                Some(g) => {
+                    1u8.hash(h);
+                    match g.angle_deg {
+                        Some(a) => {
+                            1u8.hash(h);
+                            f(a, h);
+                        }
+                        None => 0u8.hash(h),
+                    }
+                    g.stops.len().hash(h);
+                    for stop in &g.stops {
+                        stop.color.hash(h);
+                        match stop.position {
+                            Some(p) => {
+                                1u8.hash(h);
+                                f(p, h);
+                            }
+                            None => 0u8.hash(h),
+                        }
+                    }
+                }
+            }
             match &layer.size {
                 BackgroundSize::Auto => 0u8.hash(h),
                 BackgroundSize::Contain => 1u8.hash(h),
@@ -1250,13 +1333,13 @@ impl std::hash::Hash for ComputedStyle {
         (self.inline_valign as u8).hash(h);
         self.underline.hash(h);
         self.line_through.hash(h);
+        self.overline.hash(h);
         // 「在一条链接里」这一格 2026-11-04 之前漏在清单外。漏掉的不是「画错」而是「画旧」：
         // 它决定绘制层要不要换成主题的链接色，而块级缓存按这份哈希判命中。
         self.link.hash(h);
         (self.cursor as u8).hash(h);
         // 「在一条链接里」这一格 2026-11-04 之前漏在清单外。漏掉的不是「画错」而是「画旧」：
         // 它决定绘制层要不要换成主题的链接色，而块级缓存按这份哈希判命中。
-        self.white_space_pre.hash(h);
         opt_len(&self.width, h);
         opt_len(&self.min_width, h);
         opt_len(&self.max_width, h);

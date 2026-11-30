@@ -363,6 +363,32 @@ pub enum RubyPosition {
     Under,
 }
 
+/// `white-space`：源码空白怎么折叠、保留，以及段内能不能软折行。
+///
+/// 这一版接四档：初值 `normal`（折叠空白、允许折行）、`nowrap`（折叠空白、不折行）、
+/// `pre`（保留空白与硬换行、不折行）与 `pre-wrap`（保留空白与硬换行、仍允许软折行）。
+/// `pre-line` / `break-spaces` 没对应物，仍判不认识。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum WhiteSpace {
+    #[default]
+    Normal,
+    Nowrap,
+    Pre,
+    PreWrap,
+}
+
+impl WhiteSpace {
+    /// 是否逐字符保留空白（含连续空格与源码换行），不做折叠。
+    pub fn preserves(self) -> bool {
+        matches!(self, Self::Pre | Self::PreWrap)
+    }
+
+    /// 是否禁止段内软折行。硬换行（`<br>` 与 `pre` 里的源码换行）照常生效。
+    pub fn no_wrap(self) -> bool {
+        matches!(self, Self::Pre | Self::Nowrap)
+    }
+}
+
 /// `word-break`：拉丁词内部能不能断。
 ///
 /// 只两档：`normal`（初值，词只能在空格/连字符处断）与 `break-all`（任意字符之间都能断）。

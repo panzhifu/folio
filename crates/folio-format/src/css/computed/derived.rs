@@ -9,6 +9,8 @@ use super::{BackgroundLayer, ComputedStyle, FontKerning, TextRendering};
 impl ComputedStyle {
     /// 这一块的背景里**真带图**的那些层，按 CSS 书写顺序（先写的在屏幕上更靠上）。
     /// 图层表里允许「有摆法、没有图」的惰性层，这里只留唯一的出口。
+    /// 渐变那一层不算图（它不查图片索引，由绘制侧直接画）：整表在 `DecorSeed` 里按
+    /// CSS 层叠顺序带着走，图与渐变互不丢次序。
     pub fn background_pictures(&self) -> impl Iterator<Item = &BackgroundLayer> {
         self.background_layers
             .iter()

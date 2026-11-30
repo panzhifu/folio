@@ -226,20 +226,22 @@ pub(super) fn parse_baseline_shift(
     }
 }
 
-/// `text-decoration` / `text-decoration-line` → `(下划线, 删除线)`。
+/// `text-decoration` / `text-decoration-line` → `(下划线, 删除线, 上划线)`。
 ///
 /// 简写在 CSS 里还能带线型与颜色（`underline wavy #f00`）。那些 token **认得但不改变
-/// 画法**：一期一律按当前文字颜色画 1px 实线。`overline` 与 `blink` 整条不接 ——
-/// 画不出来的东西不该在统计里显示成「接住了」。
-pub(super) fn parse_decoration(value: &str) -> Option<(bool, bool)> {
+/// 画法**：一期一律按当前文字颜色画 1px 实线。`blink` 整条不接 —— 静态阅读器没有
+/// 闪烁的时序契约，画不出来就不该在统计里显示成「接住了」。
+pub(super) fn parse_decoration(value: &str) -> Option<(bool, bool, bool)> {
     let mut underline = false;
     let mut through = false;
+    let mut overline = false;
     for token in value.split_whitespace() {
         match token.to_ascii_lowercase().as_str() {
             "underline" => underline = true,
             "line-through" => through = true,
-            "none" => return Some((false, false)),
-            "overline" | "blink" => return None,
+            "overline" => overline = true,
+            "none" => return Some((false, false, false)),
+            "blink" => return None,
             // 线型、厚度、`from-font`：认得，画法不变。
             "solid" | "double" | "dotted" | "dashed" | "wavy" | "thick" | "thin" | "from-font" => {}
             other => {
@@ -252,7 +254,7 @@ pub(super) fn parse_decoration(value: &str) -> Option<(bool, bool)> {
     }
     // 空值（或只剩空白）不算接住：`text-decoration: ;` 那种写坏的声明要有痕迹。
     value.split_whitespace().next()?;
-    Some((underline, through))
+    Some((underline, through, overline))
 }
 
 /// `font-family` 的值 → 候选链：逗号分组、去引号、丢空项，顺序就是作者的优先级。
@@ -1142,8 +1144,8 @@ fn position_keyword(token: &str) -> Option<(BackgroundEdge, PositionAxis)> {
 
 /// `background-image` 的一层：`none` → `None`，`url("…")` → `Some(路径)`。
 ///
-/// 渐变（`linear-gradient(...)`）与 `element()` 一律 `None` 让调用方判整条不认识 ——
-/// 这一版不会画渐变，把它折成「没有图」等于把作者的底色块悄悄画空。
+/// `linear-gradient` 由上层 `parse_linear_gradient` 接住，`element()` 等其余图像函数
+/// 仍返回 `None` 让调用方判整条不认识 —— 折成「没有图」等于把作者的底悄悄画空。
 pub(super) fn parse_background_image_layer(token: &str) -> Option<Option<String>> {
     let t = token.trim();
     if t.eq_ignore_ascii_case("none") {

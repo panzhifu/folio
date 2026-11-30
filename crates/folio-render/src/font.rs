@@ -101,10 +101,11 @@ pub struct RunStyle {
     pub letter_spacing: f32,
     /// 基线偏移，px，正数往上。来自 `vertical-align`，绘制层把它从行的基线里减掉。
     pub baseline_shift: f32,
-    /// `text-decoration` 的两条线。装饰线**不计入行盒高**（CSS 也是这样），
+    /// `text-decoration` 的三条线。装饰线**不计入行盒高**（CSS 也是这样），
     /// 所以排版层只负责把它带到 run 上。
     pub underline: bool,
     pub line_through: bool,
+    pub overline: bool,
     /// `text-decoration-style`：实线、双线、点线、虚线、波浪线。只作用在两条装饰线上。
     pub decoration_style: DecorationStyle,
     /// `text-decoration-color`。`None` = 跟字色（CSS 的 `currentColor`）。
@@ -154,6 +155,7 @@ impl std::hash::Hash for RunStyle {
         self.baseline_shift.to_bits().hash(state);
         self.underline.hash(state);
         self.line_through.hash(state);
+        self.overline.hash(state);
         (self.decoration_style as u8).hash(state);
         self.decoration_color.hash(state);
         self.link.hash(state);
@@ -263,6 +265,7 @@ impl RunStyle {
             baseline_shift: style.baseline_shift,
             underline: style.underline,
             line_through: style.line_through,
+            overline: style.overline,
             decoration_style: style.decoration_style,
             decoration_color: style.decoration_color,
             link: style.link,
@@ -378,10 +381,11 @@ mod tests {
     use std::sync::Arc;
 
     use super::RunStyle;
-    use folio_format::css::computed::{
-        Color, ComputedStyle, DecorationStyle, FontSmoothing, TextShadow, TextStroke,
-    };
     use crate::StyleArena;
+    use folio_format::css::computed::{
+        Color, ComputedStyle, DecorationStyle, EmphasisPosition, EmphasisStyle, FontSmoothing,
+        TextShadow, TextStroke,
+    };
 
     fn shadow(dy: f32) -> TextShadow {
         TextShadow {
@@ -442,6 +446,37 @@ mod tests {
         assert_eq!(RunStyle::new(&ComputedStyle::default()).text_stroke, None);
     }
 
+    /// 着重号的形状与左右次轴进 run 样式并参与去重：不同写法不能共用样式格。
+    #[test]
+    fn the_run_style_carries_emphasis_shape_and_position() {
+        let right = ComputedStyle {
+            text_emphasis: EmphasisStyle::Sesame,
+            text_emphasis_position: EmphasisPosition::UnderRight,
+            ..Default::default()
+        };
+        let left = ComputedStyle {
+            text_emphasis: EmphasisStyle::Sesame,
+            text_emphasis_position: EmphasisPosition::UnderLeft,
+            ..Default::default()
+        };
+        let circle = ComputedStyle {
+            text_emphasis: EmphasisStyle::DoubleCircle,
+            text_emphasis_position: EmphasisPosition::UnderRight,
+            ..Default::default()
+        };
+        let right_style = RunStyle::new(&right);
+        assert_eq!(right_style, RunStyle::new(&right));
+        assert_ne!(right_style, RunStyle::new(&left));
+        assert_ne!(right_style, RunStyle::new(&circle));
+        let mut arena = StyleArena::new();
+        let id = arena.intern(right_style);
+        assert_eq!(id, arena.intern(RunStyle::new(&right)));
+        assert_ne!(id, arena.intern(RunStyle::new(&left)));
+        let plain = RunStyle::new(&ComputedStyle::default());
+        assert_eq!(plain.emphasis, EmphasisStyle::None);
+        assert_eq!(plain.emphasis_position, EmphasisPosition::default());
+    }
+
     /// 平滑档进 run 样式并参与去重：绘制每一档拿不同的渲染模式。
     #[test]
     fn the_run_style_carries_font_smoothing() {
@@ -487,18 +522,20 @@ mod tests {
         );
     }
 
-    /// `text-decoration-style` / `-color` 也要进 run 样式：只带两个布尔的话，波浪线
-    /// 与红线下划线到绘制层就退化成同一条实线、跟字色。
+    /// `text-decoration-style` / `-color` 与上划线都要进 run 样式：只带两个布尔的话，
+    /// 波浪线与红线下划线到绘制层就退化成同一条实线、跟字色，上划线则整条消失。
     #[test]
     fn the_run_style_carries_decoration_style_and_color() {
         let wavy = ComputedStyle {
             underline: true,
+            overline: true,
             decoration_style: DecorationStyle::Wavy,
             decoration_color: Some(Color(255, 0, 0, 255)),
             ..Default::default()
         };
         let run = RunStyle::new(&wavy);
         assert!(run.underline);
+        assert!(run.overline);
         assert_eq!(run.decoration_style, DecorationStyle::Wavy);
         assert_eq!(run.decoration_color, Some(Color(255, 0, 0, 255)));
         assert_ne!(

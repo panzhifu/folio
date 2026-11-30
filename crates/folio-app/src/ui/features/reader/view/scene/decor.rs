@@ -36,12 +36,10 @@ pub struct BlockDecor {
     /// `double` 拆成两条 1/3 细线，`dotted` / `dashed` 按段切开；其余（`groove` / `ridge` /
     /// `inset` / `outset`）在解析期就没接住，到不了这里（见 `css::value::parse_border_style`）。
     pub border: [(f32, Hsla, BorderStyle); 4],
-    /// `background-image` 的那些层，按 CSS 书写顺序（**先画的在屏幕上更靠上**，
-    /// 所以绘制侧要倒着摆）。空 = 这一块没有背景图。
-    ///
-    /// 位置是**相对这一块自己的定位盒左上角**，与 `x`/`top` 同一套平移已经在外层加过，
-    /// 所以竖排那条路上的 `slide` 不用在这里再算一次。
-    pub pictures: Vec<BlockPicture>,
+    /// `background-image` 的每一层，按 CSS 书写顺序（先写的在屏幕上更靠上，绘制侧倒着摆）。
+    /// `gradient` 项是渐变、`picture` 项是图，必须按这一个表的顺序交错绘制。
+    /// 图的位置是相对本块定位盒左上角，与 `x`/`top` 同一套平移已经在外层加过。
+    pub background_images: Vec<BlockBackgroundImage>,
     /// `box-shadow` 的层列表（含 `inset`）。已经过主题与水墨换算。
     pub box_shadows: Vec<BlockShadow>,
     /// `outline`：画在边框盒**外侧**的一圈轮廓，`offset` 是轮廓与边框盒之间的缝。
@@ -54,12 +52,13 @@ pub struct BlockDecor {
     pub clip: Option<Bounds<Pixels>>,
 }
 
-/// 一块盒子的阴影：偏移、模糊、内阴影与最终颜色。
+/// 一块盒子的阴影：偏移、模糊、扩张、内阴影与最终颜色。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlockShadow {
     pub dx: f32,
     pub dy: f32,
     pub blur: f32,
+    pub spread: f32,
     pub inset: bool,
     pub color: Hsla,
 }
@@ -73,6 +72,13 @@ pub struct BlockOutline {
     pub offset: f32,
 }
 
+/// 一块背景的一层：图（带格子）或两色标渐变。图片与渐变按 CSS 层叠顺序排在同一个表里。
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockBackgroundImage {
+    pub picture: Option<BlockPicture>,
+    pub gradient: Option<BlockGradient>,
+}
+
 /// 一块背景图在这一块里要画的几张像素：哪张图 + 摆在哪儿。
 ///
 /// **像素不在这里**，与 `VisibleImage` 同一条理由：解没解好由图集答，摆位与字节无关。
@@ -84,6 +90,14 @@ pub struct BlockPicture {
     /// 结果；画的时候按定位盒与裁剪盒的原点差平移，见 `body::decor::background_child`）。
     /// `repeat` 一族才会多于一个数。
     pub tiles: Vec<(f32, f32, f32, f32)>,
+}
+
+/// 一块 `linear-gradient` 背景：角度按 gpui 口径（0 = 朝上、顺时针，CSS 角度），
+/// 两个色标的位置都是 0–1。色已折成 `Hsla`（水墨那一档再去饱和）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockGradient {
+    pub angle_deg: f32,
+    pub stops: [(Hsla, f32); 2],
 }
 
 /// 整窗背板四边各外扩多少逻辑像素。

@@ -974,6 +974,7 @@ impl Document {
                             box_height: run.style.box_height(),
                             underline: run.style.underline,
                             line_through: run.style.line_through,
+                            overline: run.style.overline,
                             decoration_style: run.style.decoration_style,
                             decoration_color: run.style.decoration_color,
                             text_shadows: run.style.text_shadows.clone(),
@@ -1024,6 +1025,7 @@ impl Document {
                             box_height: marker.style.box_height(),
                             underline: false,
                             line_through: false,
+                            overline: false,
                             decoration_style: marker.style.decoration_style,
                             decoration_color: None,
                             text_shadows: marker.style.text_shadows.clone(),
@@ -1125,7 +1127,7 @@ impl Document {
     pub fn is_picture_chapter(&self) -> bool {
         self.decorated
             .iter()
-            .any(|seed| seed.full_bleed && !seed.pictures.is_empty())
+            .any(|seed| seed.full_bleed && seed.has_pictures())
             || self.is_picture_only_page()
     }
 
@@ -1144,7 +1146,7 @@ impl Document {
         let backdrop = self
             .decorated
             .iter()
-            .any(|seed| seed.full_bleed && !seed.pictures.is_empty());
+            .any(|seed| seed.full_bleed && seed.has_pictures());
         !backdrop
             && self
                 .slice_of(0, 0)

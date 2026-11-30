@@ -1072,7 +1072,7 @@ impl<'a> Ctx<'a> {
             &[node],
             self.dom,
             self.styles,
-            style.white_space_pre,
+            style.white_space,
             self.images,
             self.measure,
             Sizes {
@@ -2116,7 +2116,7 @@ impl<'a> Ctx<'a> {
             pieces,
             self.dom,
             self.styles,
-            style.white_space_pre,
+            style.white_space,
             self.images,
             self.measure,
             Sizes {
@@ -2191,25 +2191,27 @@ impl<'a> Ctx<'a> {
         for hard in hard_lines(&collected.text) {
             let slice = collected.text.get(hard.clone()).unwrap_or("");
             // UAX #14：给出的下标是「下一行可以从这里开始」。
-            let mut breaks: Vec<usize> =
-                if style.word_break == WordBreak::BreakAll || style.overflow_wrap_break {
-                    // `word-break: break-all` / `overflow-wrap: break-word|anywhere`：
-                    // **任意两个字符之间**都能断（只剩长词内部可断这一档，正常词仍优先在空格断）。
-                    // 不走 UAX #14 的
-                    // 词边界（那正是这一档要放开的东西），也不再摘连字符断点。
-                    slice
-                        .char_indices()
-                        .skip(1)
-                        .map(|(ix, _)| hard.start + ix)
-                        .collect()
-                } else {
-                    linebreaks(slice)
-                        .filter(|(ix, _)| *ix > 0 && *ix < slice.len())
-                        .map(|(ix, _)| hard.start + ix)
-                        // `hyphens: none` 的书不许在连字符处断，所以把那一批断点摘掉。
-                        .filter(|at| !hyphen_break_banned(&collected.text, *at, style.hyphens))
-                        .collect()
-                };
+            let mut breaks: Vec<usize> = if style.white_space.no_wrap() {
+                // `nowrap` / `pre`：硬行照排，段内不给软断机会。
+                Vec::new()
+            } else if style.word_break == WordBreak::BreakAll || style.overflow_wrap_break {
+                // `word-break: break-all` / `overflow-wrap: break-word|anywhere`：
+                // **任意两个字符之间**都能断（只剩长词内部可断这一档，正常词仍优先在空格断）。
+                // 不走 UAX #14 的
+                // 词边界（那正是这一档要放开的东西），也不再摘连字符断点。
+                slice
+                    .char_indices()
+                    .skip(1)
+                    .map(|(ix, _)| hard.start + ix)
+                    .collect()
+            } else {
+                linebreaks(slice)
+                    .filter(|(ix, _)| *ix > 0 && *ix < slice.len())
+                    .map(|(ix, _)| hard.start + ix)
+                    // `hyphens: none` 的书不许在连字符处断，所以把那一批断点摘掉。
+                    .filter(|at| !hyphen_break_banned(&collected.text, *at, style.hyphens))
+                    .collect()
+            };
             // ruby 容器不许拆开排到两行上：落在容器**内部**的断点全部摘掉，起止两边留着
             //（起点那一格是「整个容器挪到下一行」，终点那一格是容器之后的正常断行）。
             // `word-break: break-all` 那一档同样要摘：它放开的是正文的断行机会，
@@ -2222,7 +2224,8 @@ impl<'a> Ctx<'a> {
             let cap_norm = cap.as_ref().map(|dc| dc.norm.clone());
             // 断点是「词」界；稀疏走词级扫描、密集/下沉盒/悬挂标点走逐字符。
             // 两条路径输出一致，这只影响性能；悬挂需要先越界一格判下一个字。
-            let sparse = !breaks.is_empty()
+            let sparse = !style.white_space.no_wrap()
+                && !breaks.is_empty()
                 && slice.len() >= 4 * (breaks.len() + 1)
                 && !slice.chars().any(hangs_at_end);
             // 词级扫描碰到「行首超长词」时把位置交回来，由逐字符那段从那儿接着硬切。
@@ -2250,6 +2253,7 @@ impl<'a> Ctx<'a> {
                     &breaks,
                     fallback.unwrap_or(hard.start),
                     hard.end,
+                    style.white_space.no_wrap(),
                     width,
                     indent,
                     &mut first,
@@ -2350,7 +2354,11 @@ impl<'a> Ctx<'a> {
         cap: Option<&DropCap>,
         style: &ComputedStyle,
     ) -> f32 {
-        let end = trim_end_spaces(&collected.text, range.start, range.end);
+        let end = if style.white_space.preserves() {
+            range.end
+        } else {
+            trim_end_spaces(&collected.text, range.start, range.end)
+        };
         let mut acc = LineAcc::default();
         // 按位置把文本与图片交替收进一行：图片锚在文本流的字节偏移上。
         let mut cursor = range.start;
@@ -2534,9 +2542,12 @@ fn justify_plan(
     let (mode, gaps) = match style.text_justify {
         // `inter-word` 只拉空格：没有空格就这一行不对齐。
         TextJustify::InterWord => (JustifyMode::Spaces, spaces),
-        // `auto` / `inter-character` / `inter-ideograph`：有空格拉空格，否则拉字间。
-        _ if spaces > 0 => (JustifyMode::Spaces, spaces),
-        _ => (JustifyMode::Chars, chars.saturating_sub(1)),
+        // `inter-character` / `inter-ideograph` / `distribute` 明确要字间摊，即便这一行有空格。
+        TextJustify::InterCharacter => (JustifyMode::Chars, chars.saturating_sub(1)),
+        // `auto` 按内容决定：有空格拉空格，否则拉字间。
+        TextJustify::Auto if spaces > 0 => (JustifyMode::Spaces, spaces),
+        TextJustify::Auto => (JustifyMode::Chars, chars.saturating_sub(1)),
+        TextJustify::None => return None,
     };
     if gaps == 0 {
         return None;

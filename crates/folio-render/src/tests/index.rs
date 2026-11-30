@@ -330,20 +330,35 @@ fn reference_seeds(layout: &Layout, styles: &StyledDom) -> Vec<DecorSeed> {
             style.border[2].drawn(),
             style.border[3].drawn(),
         ];
-        let pictures: Vec<crate::DecorPicture> = style
-            .background_pictures()
-            .map(|layer| crate::DecorPicture {
-                href: layer.image.clone().unwrap_or_default(),
-                size: layer.size,
-                position: layer.position,
-                repeat: layer.repeat,
+        let background_images: Vec<crate::DecorBackgroundImage> = style
+            .background_layers
+            .iter()
+            .filter_map(|layer| {
+                if let Some(gradient) = &layer.gradient {
+                    return Some(crate::DecorBackgroundImage {
+                        picture: None,
+                        gradient: Some(gradient.clone()),
+                    });
+                }
+                layer
+                    .image
+                    .as_ref()
+                    .map(|href| crate::DecorBackgroundImage {
+                        picture: Some(crate::DecorPicture {
+                            href: href.clone(),
+                            size: layer.size,
+                            position: layer.position,
+                            repeat: layer.repeat,
+                        }),
+                        gradient: None,
+                    })
             })
             .collect();
         // 三条筛子逐条与短表同式（含图那一格）：参照实现与短表要是各写一条式子，
         // 下面那条等价测试就只是在比两个不同的口径，而不是在比对不对。
         if style.background_color.is_none()
             && drawn.iter().all(|w| *w <= 0.0)
-            && pictures.is_empty()
+            && background_images.is_empty()
             && style.backdrop_blur.is_none()
         {
             continue;
@@ -412,7 +427,7 @@ fn reference_seeds(layout: &Layout, styles: &StyledDom) -> Vec<DecorSeed> {
                     style.border[3].style,
                 ),
             ],
-            pictures,
+            background_images,
             box_shadows: style.box_shadows.clone(),
             outline: style.outline.filter(|(w, _, _, _)| *w > 0.0),
             backdrop_blur: style.backdrop_blur,
@@ -543,9 +558,9 @@ fn a_picture_alone_puts_the_block_in_the_table_and_a_zero_box_still_keeps_it_out
 
     let seeds = one(box_at(1, 0.0, 1400.0, true)).decor_seeds(&sheet);
     assert_eq!(seeds.len(), 1, "只有图也要进表");
-    assert_eq!(seeds[0].pictures.len(), 1);
-    assert_eq!(seeds[0].pictures[0].href, "OEBPS/Images/v2.jpg");
-    assert_eq!(seeds[0].pictures[0].size, BackgroundSize::Cover);
+    let picture = seeds[0].pictures().next().expect("只有图也要有图片层");
+    assert_eq!(picture.href, "OEBPS/Images/v2.jpg");
+    assert_eq!(picture.size, BackgroundSize::Cover);
     assert_eq!(seeds[0].background, None, "底色那一格仍然是没写过");
 
     // 零高：同一份样式，一条都不该进表。

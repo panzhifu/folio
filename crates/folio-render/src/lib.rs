@@ -25,7 +25,8 @@
 //! - 不做父子外边距折叠：嵌套容器里首个子块的 top margin 会计入父高度，
 //!   比浏览器多一档空白，但不会重叠、也不会丢间距。
 //! - 行内图片不产出 run（M3 的后半）；负外边距按 0；`width` / `max-width` / `float` 未接入。
-//! - 嵌套元素自己的 `white-space` 不单独判断，整段按外层块的设置走。
+//! - 嵌套元素自己的 `white-space` 不单独判断，整段按外层块的设置走（`pre` / `pre-wrap`
+//!   的空白保持与软折行策略已按外层块生效，行内换档仍按外层口径）。
 //! - 分片（[`fragment`]）在断点处**丢掉上下 margin**：第 N 页末行下面那段空白不会出现在
 //!   第 N+1 页开头。CSS 是两侧都留，这里选每页顶部稳定。
 
@@ -62,8 +63,9 @@ pub use audio_row::AudioRow;
 pub use cache::BlockCache;
 pub use font::{FontKey, RunStyle, StyleArena, StyleRef, cjk_latin_gap, has_cjk_latin_boundary};
 pub use geometry::{
-    BlockBox, ClipRect, ColumnRule, DecorPicture, DecorSeed, ImageRun, Justify, JustifyMode,
-    Layout, LayoutOptions, LineBox, LineFragment, LineRun, MarkerRun, StackMark,
+    BlockBox, ClipRect, ColumnRule, DecorBackgroundImage, DecorPicture, DecorSeed, ImageRun,
+    Justify, JustifyMode, Layout, LayoutOptions, LineBox, LineFragment, LineRun, MarkerRun,
+    StackMark,
 };
 pub use key::{LayoutInputs, LayoutKey, METRICS_REV, content_hash, quantize_px};
 pub use page::{Page, PageList};

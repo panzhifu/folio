@@ -16,7 +16,7 @@ mod clip;
 mod seed;
 pub use clip::ClipRect;
 use seed::neighbour_cell;
-pub use seed::{ColumnRule, DecorPicture, DecorSeed};
+pub use seed::{ColumnRule, DecorBackgroundImage, DecorPicture, DecorSeed};
 
 /// 行盒里的一段连续同样式文本，同时带着两套坐标。
 #[derive(Debug, Clone, PartialEq)]
@@ -576,18 +576,30 @@ impl Layout {
                     }
                 }
             }
-            let pictures: Vec<DecorPicture> = style
-                .background_pictures()
-                .map(|layer| DecorPicture {
-                    href: layer.image.clone().unwrap_or_default(),
-                    size: layer.size,
-                    position: layer.position,
-                    repeat: layer.repeat,
+            let background_images: Vec<DecorBackgroundImage> = style
+                .background_layers
+                .iter()
+                .filter_map(|layer| {
+                    if let Some(gradient) = &layer.gradient {
+                        return Some(DecorBackgroundImage {
+                            picture: None,
+                            gradient: Some(gradient.clone()),
+                        });
+                    }
+                    layer.image.as_ref().map(|href| DecorBackgroundImage {
+                        picture: Some(DecorPicture {
+                            href: href.clone(),
+                            size: layer.size,
+                            position: layer.position,
+                            repeat: layer.repeat,
+                        }),
+                        gradient: None,
+                    })
                 })
                 .collect();
             if style.background_color.is_none()
                 && drawn.iter().all(|w| *w <= 0.0)
-                && pictures.is_empty()
+                && background_images.is_empty()
                 && style.backdrop_blur.is_none()
             {
                 continue;
@@ -672,7 +684,7 @@ impl Layout {
                         style.border[3].style,
                     ),
                 ],
-                pictures,
+                background_images,
                 box_shadows: style.box_shadows.clone(),
                 outline: style.outline.filter(|(w, _, _, _)| *w > 0.0),
                 backdrop_blur: style.backdrop_blur,

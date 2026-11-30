@@ -9,7 +9,7 @@ use super::font::{FontKey, RunStyle, StyleArena, StyleRef, cjk_latin_gap};
 use super::geometry::{ImageRun, LineFragment, LineRun};
 use super::ports::{ImageProvider, Measure, image_size};
 use folio_format::css::computed::{
-    ComputedStyle, GeneratedContent, Hyphens, InlineVAlign, RubyPosition, StyledDom,
+    ComputedStyle, GeneratedContent, Hyphens, InlineVAlign, RubyPosition, StyledDom, WhiteSpace,
 };
 use folio_format::dom::{Dom, NodeId, NodeKind};
 
@@ -290,6 +290,7 @@ pub(super) fn scan_by_char(
     breaks: &[usize],
     from: usize,
     hard_end: usize,
+    no_wrap: bool,
     width: f32,
     indent: f32,
     first: &mut bool,
@@ -317,7 +318,7 @@ pub(super) fn scan_by_char(
         }
         // 宽度表按字节下标存，图片哨兵也已经写进去了。
         let w = collected.width_at(at);
-        if at > line_start && used + w > avail {
+        if at > line_start && used + w > avail && !no_wrap {
             // 悬挂段已经开始时，紧跟着的收尾标点继续挂（`。”`、`）】` 这类成对标点）；
             // 第一次悬挂要求「扣掉这个标点之前的内容还装得下」，内容本身溢出时
             // 挂它只会把标点推得更远。
@@ -577,7 +578,7 @@ pub(super) fn collect(
     pieces: &[NodeId],
     dom: &Dom,
     styles: &StyledDom,
-    pre: bool,
+    white_space: WhiteSpace,
     images: &dyn ImageProvider,
     measure: &dyn Measure,
     sizes: Sizes,
@@ -610,7 +611,7 @@ pub(super) fn collect(
     };
     for node in pieces {
         let style = out.intern_style(*node);
-        out.push_node(*node, pre, style);
+        out.push_node(*node, white_space, style);
     }
     out.trim_punctuation();
     Collected {
@@ -918,7 +919,7 @@ impl<'a> Collector<'a> {
         self.arena.get(id).expect("intern 过的样式")
     }
 
-    fn push_node(&mut self, node: NodeId, pre: bool, style: StyleRef) {
+    fn push_node(&mut self, node: NodeId, white_space: WhiteSpace, style: StyleRef) {
         let dom_node = self.dom.get(node);
         if dom_node.kind == NodeKind::Text {
             let src = dom_node.text.as_str();
@@ -947,9 +948,12 @@ impl<'a> Collector<'a> {
             }
             let src = upper.as_deref().unwrap_or(src);
             let norm_start = self.text.len();
-            let orig = if pre {
+            let orig = if white_space.preserves() {
+                // 保留档逐字符照搬源码，norm 与 orig 1:1 —— 锚点/命中继续走仿射映射。
+                let norm_start = self.text.len();
                 self.text.push_str(src);
-                0..src.len()
+                self.pending_space = false;
+                norm_start..self.text.len()
             } else {
                 self.push_collapsed(src)
             };
@@ -976,7 +980,10 @@ impl<'a> Collector<'a> {
         // ruby 容器：注音抬到基字上方（或下方）、不吃前进量。认不出那一种形状就返回
         // `false`，落到下面那条普通行内递归 —— 与这一格改之前逐字相同。
         // `ruby_depth > 0` 时不当容器：嵌套 ruby 的几何不猜，见 `Collector::ruby_depth`。
-        if self.ruby_depth == 0 && self.dom.is_element(node, "ruby") && self.push_ruby(node, pre) {
+        if self.ruby_depth == 0
+            && self.dom.is_element(node, "ruby")
+            && self.push_ruby(node, white_space)
+        {
             return;
         }
         // 文本继承的是**它所在元素**的样式，所以往下走要换成元素自己的样式。
@@ -985,7 +992,7 @@ impl<'a> Collector<'a> {
         // 它排在元素所有子节点之前，和子文本同一条流、同一行宽。
         self.push_generated(node, true);
         for child in dom_node.children.clone() {
-            self.push_node(child, pre, own);
+            self.push_node(child, white_space, own);
         }
         self.push_generated(node, false);
     }
@@ -1041,7 +1048,7 @@ impl<'a> Collector<'a> {
     ///    因 extent 要先落表才量得出，故先零位移铺入再逐 piece 换样式（注音一章几十到几百个）。
     /// 3. 横向落点 = `ruby-align` 偏移：注音排在容器末尾，挪回 `container − flow_offset`。
     ///    注音字符在宽度表里是 0（`RunStyle::advance` 照自己字号走），对容器外流动不贡献前进量。
-    fn push_ruby(&mut self, node: NodeId, pre: bool) -> bool {
+    fn push_ruby(&mut self, node: NodeId, white_space: WhiteSpace) -> bool {
         let children = self.dom.get(node).children.clone();
         let mut bases: Vec<NodeId> = Vec::new();
         let mut notes: Vec<NodeId> = Vec::new();
@@ -1082,14 +1089,14 @@ impl<'a> Collector<'a> {
         let base_start = self.text.len();
         let base_pieces = self.pieces.len();
         for child in &bases {
-            self.push_node(*child, pre, own);
+            self.push_node(*child, white_space, own);
         }
         let base_end = self.text.len();
 
         let note_pieces = self.pieces.len();
         self.in_note = true;
         for child in &notes {
-            self.push_node(*child, pre, own);
+            self.push_node(*child, white_space, own);
         }
         self.in_note = false;
         let note_width = std::mem::take(&mut self.note_width);

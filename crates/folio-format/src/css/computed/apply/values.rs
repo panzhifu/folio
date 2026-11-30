@@ -8,7 +8,8 @@ use std::sync::Arc;
 use super::super::{
     BackgroundAttachment, BackgroundClip, BackgroundLayer, BackgroundPosition, BackgroundRepeat,
     BackgroundSize, BackgroundTile, BorderStyle, Color, ComputedStyle, EmphasisPosition,
-    EmphasisStyle, GeneratedContent, GridTrack, Length, QuotePair, ShadowLayer, Transform,
+    EmphasisStyle, GeneratedContent, GradientStop, GridTrack, Length, LinearGradient, QuotePair,
+    ShadowLayer, Transform,
 };
 use crate::css::Declaration;
 use crate::css::value::{
@@ -222,41 +223,59 @@ pub(super) fn apply_transform(
     false
 }
 
-/// `text-emphasis` 简写：`<style> [color] [position]`，这里只收 style 段与颜色段。
+/// `text-emphasis-position` 的主轴/次轴双值。主轴必须是 `over` / `under`，
+/// 次轴（竖排才有视觉意义）必须是 `left` / `right`，单值沿用 CSS 默认 `right`。
+pub(super) fn parse_text_emphasis_position(value: &str) -> Option<EmphasisPosition> {
+    EmphasisPosition::parse(value)
+}
+
+/// `text-emphasis` 简写：`<style> [color] [position]`，位置的两段要连起来读。
 pub(super) fn apply_text_emphasis(style: &mut ComputedStyle, value: &str) -> bool {
     let parts: Vec<&str> = value.split_whitespace().collect();
     if parts.is_empty() {
         return false;
     }
-    let mut consumed_color = false;
-    apply_text_emphasis_style(style, parts[0]);
-    for part in &parts[1..] {
-        if let Some(c) = parse_color(part) {
-            style.text_emphasis_color = Some(c);
-            consumed_color = true;
-        } else {
-            match part.to_ascii_lowercase().as_str() {
-                "under" => style.text_emphasis_position = EmphasisPosition::Under,
-                "over" => style.text_emphasis_position = EmphasisPosition::Over,
-                _ => {}
-            }
-        }
+    // 形状可能是 `filled dot` 这类双词；先找出最长的一个合法形状前缀。
+    let mut style_len = parts.len().min(2);
+    while style_len > 0 && !apply_text_emphasis_style(style, &parts[..style_len].join(" ")) {
+        style_len -= 1;
     }
-    let _ = consumed_color;
-    // 首段必须能被认成 style（含 none）。
-    matches!(
-        parts[0].to_ascii_lowercase().as_str(),
-        "none" | "filled" | "open" | "dot" | "circle" | "double-circle" | "triangle" | "sesame"
-    )
+    if style_len == 0 {
+        return false;
+    }
+    let mut i = style_len;
+    // `filled dot` 这类双词形状已被 `apply_text_emphasis_style` 收下，剩余是颜色与位置。
+    while i < parts.len() {
+        if let Some(color) = parse_color(parts[i]) {
+            style.text_emphasis_color = Some(color);
+            i += 1;
+            continue;
+        }
+        if let Some(position) = parse_text_emphasis_position(&parts[i..].join(" ")) {
+            style.text_emphasis_position = position;
+            i = parts.len();
+            continue;
+        }
+        return false;
+    }
+    true
 }
 
 pub(super) fn apply_text_emphasis_style(style: &mut ComputedStyle, value: &str) -> bool {
-    let low = value.to_ascii_lowercase();
+    let words = split_value_tokens(value);
+    let shape = if words.len() == 2 {
+        // `filled dot` / `open dot` / `filled circle` 等两词写法先合成一个形状。
+        [words[0].as_str(), words[1].as_str()].join(" ")
+    } else {
+        value.to_ascii_lowercase()
+    };
+    let low = shape.to_ascii_lowercase();
     let emphasis = match low.as_str() {
         "none" => EmphasisStyle::None,
         "filled" | "filled dot" | "dot" => EmphasisStyle::FilledDot,
         "open" | "open dot" => EmphasisStyle::OpenDot,
         "filled circle" | "circle" => EmphasisStyle::FilledCircle,
+        "double-circle" | "double circle" => EmphasisStyle::DoubleCircle,
         "triangle" | "filled triangle" => EmphasisStyle::Triangle,
         "sesame" | "filled sesame" => EmphasisStyle::Sesame,
         _ => return false,
@@ -265,7 +284,7 @@ pub(super) fn apply_text_emphasis_style(style: &mut ComputedStyle, value: &str) 
     true
 }
 
-/// `box-shadow`: 逗号分隔的多层，每层 `[inset] <dx> <dy> [blur] [color]`。
+/// `box-shadow`: 逗号分隔的多层，每层 `[inset] <dx> <dy> [blur] [spread] [color]`。
 pub(super) fn apply_box_shadow(
     style: &mut ComputedStyle,
     value: &str,
@@ -276,6 +295,10 @@ pub(super) fn apply_box_shadow(
         style.box_shadows = Arc::from(Vec::new());
         return true;
     }
+    // 与 `edge_length` 同式，但这里额外允许 `box-shadow` 合法的负长度（spread、offset）。
+    let shadow_length = |token: &str| -> Option<f32> {
+        crate::css::value::length_px(&token.to_ascii_lowercase(), own, root_px)
+    };
     let layers = crate::css::selector::split_top_level(value, ',');
     if layers.is_empty() {
         return false;
@@ -294,8 +317,8 @@ pub(super) fn apply_box_shadow(
                 inset = true;
                 continue;
             }
-            if let Some(length) = edge_length(token, own, root_px, false) {
-                nums.push(length.resolve(own)); // em 按本元素字号折
+            if let Some(px) = shadow_length(token) {
+                nums.push(px); // em 按本元素字号折
                 continue;
             }
             if let Some(c) = parse_color(token) {
@@ -304,13 +327,14 @@ pub(super) fn apply_box_shadow(
             }
             return false;
         }
-        if nums.len() < 2 {
+        if nums.len() < 2 || nums.len() > 4 {
             return false;
         }
         out.push(ShadowLayer {
             dx: nums[0],
             dy: nums[1],
             blur: nums.get(2).copied().unwrap_or(0.0),
+            spread: nums.get(3).copied().unwrap_or(0.0),
             inset,
             color,
         });
@@ -545,15 +569,118 @@ fn background_layer_list<T>(value: &str, parse: impl Fn(&str) -> Option<T>) -> O
     Some(out)
 }
 
-pub(super) fn parse_background_image_list(value: &str) -> Option<Vec<Option<String>>> {
+pub(super) fn parse_background_image_list(
+    value: &str,
+) -> Option<Vec<(Option<String>, Option<LinearGradient>)>> {
     background_layer_list(value, |part| {
         // 一层只有一个图源 token；`url(a) url(b)` 那种多写是非法值。
         let tokens = split_value_tokens(part);
         if tokens.len() != 1 {
             return None;
         }
-        parse_background_image_layer(&tokens[0])
+        match parse_linear_gradient(&tokens[0]) {
+            Some(gradient) => Some((None, Some(gradient))),
+            None => parse_background_image_layer(&tokens[0]).map(|image| (image, None)),
+        }
     })
+}
+
+/// `linear-gradient([<angle> | to <side>], <color-stop>, <color-stop>)` 的受限子集。
+///
+/// 只收**两个**色标：当前 GPUI 的背景只有两个 `LinearColorStop` 槽，第三色标没法
+/// 原样送过去；拿首尾两色假装三段渐变会把中间那一截画错，所以多于两标整条判不认识，
+/// 宁可让 `ignored` 说话也不画一截假渐变。
+///
+/// 角度收 `<number>deg`（含 0，负值按 CSS 角度取模）、方向关键字 `to top|right|bottom|left`
+/// 与两者组合；色标是 `parse_color` 认得的颜色，可跟一个百分比 `0%–100%`。其余
+/// （颜色空间前缀、transparent 之外的函数、`<length>` 色标）整条判不认识。
+pub(super) fn parse_linear_gradient(token: &str) -> Option<LinearGradient> {
+    let inner = token
+        .strip_prefix("linear-gradient(")
+        .and_then(|s| s.strip_suffix(')'))?;
+    let parts: Vec<String> = crate::css::selector::split_top_level(inner, ',')
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    // 有无前置角度两种写法：两色标（2 段）或角度 + 两色标（3 段）。
+    if parts.len() < 2 || parts.len() > 3 {
+        return None;
+    }
+    let (angle_deg, stops_start) =
+        parse_gradient_angle(&parts[0]).map_or((None, 0), |a| (Some(a), 1));
+    if parts.len().saturating_sub(stops_start) != 2 {
+        return None;
+    }
+    let mut stops = Vec::with_capacity(2);
+    for (i, part) in parts[stops_start..].iter().enumerate() {
+        let (color_text, position) = split_color_stop(part)?;
+        let color = parse_color(color_text)?;
+        let position = match position {
+            None => None,
+            Some(text) => {
+                let pct = text.strip_suffix('%')?.trim().parse::<f32>().ok()?;
+                if !(0.0..=100.0).contains(&pct) || !pct.is_finite() {
+                    return None;
+                }
+                Some(pct / 100.0)
+            }
+        };
+        // 没写位置的端点补齐 0 / 1；两个显式位置可以任意（含重合），GPUI 的
+        // shader 按 colors[0].percentage / colors[1].percentage 取渐变线。
+        let position = match (i, position) {
+            (0, None) => Some(0.0),
+            (1, None) => Some(1.0),
+            (_, p) => p,
+        };
+        stops.push(GradientStop { color, position });
+    }
+    Some(LinearGradient { angle_deg, stops })
+}
+
+fn parse_gradient_angle(token: &str) -> Option<f32> {
+    let low = token.to_ascii_lowercase();
+    if let Some(deg) = low.strip_suffix("deg") {
+        let angle = deg.trim().parse::<f32>().ok()?;
+        return angle.is_finite().then(|| angle.rem_euclid(360.0));
+    }
+    // `to right` / `to bottom left`：gpui 的角度 0 = 朝上、顺时针；CSS 的 `to top`
+    // 就是 0，`to right` 是 90，`to bottom` 是 180，`to left` 是 270。
+    let rest = low.strip_prefix("to ")?;
+    let words: Vec<_> = rest.split_whitespace().collect();
+    if words.is_empty() || words.len() > 2 {
+        return None;
+    }
+    let axis = |word: &str| match word {
+        "top" => Some(0.0),
+        "right" => Some(90.0),
+        "bottom" => Some(180.0),
+        "left" => Some(270.0),
+        _ => None,
+    };
+    match words.as_slice() {
+        [one] => axis(one),
+        [a, b] => {
+            let (x, y) = (axis(a)?, axis(b)?);
+            if x == y || (x % 180.0) == (y % 180.0) {
+                return None;
+            }
+            // 对角线按两轴的和平均：右下 = 135、左下 = 225，以此类推。
+            Some(((x + y) / 2.0).rem_euclid(360.0))
+        }
+        _ => None,
+    }
+}
+
+/// 拆一个色标：末尾的百分比是位置，前面那一段交给 `parse_color`。
+fn split_color_stop(token: &str) -> Option<(&str, Option<&str>)> {
+    if let Some(at) = token.rfind(' ') {
+        let (head, tail) = token.split_at(at);
+        if tail[1..].trim_end().ends_with('%') {
+            return Some((head.trim(), Some(tail[1..].trim())));
+        }
+    }
+    Some((token.trim(), None))
 }
 
 /// `background-size` 长手的一层列表。em/rem 按本元素字号折（`own`），交给 [`edge_length`]。
@@ -684,6 +811,14 @@ pub(super) fn parse_background_layer_spec(text: &str) -> Option<BackgroundLayerS
                 return None;
             }
             layer.image = Some(path);
+            image_seen = true;
+            continue;
+        }
+        if let Some(gradient) = parse_linear_gradient(&token) {
+            if image_seen {
+                return None;
+            }
+            layer.gradient = Some(gradient);
             image_seen = true;
             continue;
         }
@@ -906,4 +1041,37 @@ pub(crate) fn parse_inline_style(text: &str, base_dir: &str) -> Vec<Declaration>
         .into_iter()
         .filter_map(|decl| crate::css::parse_declaration(&decl))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_linear_gradient;
+    use crate::css::computed::Color;
+
+    /// 角度与色标位置的解析口径：CSS 关键字角按 gpui 的「0 = 朝上、顺时针」折，
+    /// 显式百分比原样入 0–1；端点没写位置时按 0 / 1 补。
+    #[test]
+    fn gradient_angle_and_stop_positions_are_parsed() {
+        let g = parse_linear_gradient("linear-gradient(to right, red 20%, blue 80%)")
+            .expect("方向关键字 + 位置应接住");
+        assert_eq!(g.angle_deg, Some(90.0));
+        assert_eq!(g.stops[0].color, Color(255, 0, 0, 255));
+        assert_eq!(g.stops[0].position, Some(0.2));
+        assert_eq!(g.stops[1].color, Color(0, 0, 255, 255));
+        assert_eq!(g.stops[1].position, Some(0.8));
+
+        let g = parse_linear_gradient("linear-gradient(-90deg, white, black)")
+            .expect("负角按 360 取模");
+        assert_eq!(g.angle_deg, Some(270.0));
+        assert_eq!(g.stops[0].position, Some(0.0));
+        assert_eq!(g.stops[1].position, Some(1.0));
+
+        let g = parse_linear_gradient("linear-gradient(to bottom left, red, blue)")
+            .expect("对角关键字也接住");
+        assert_eq!(g.angle_deg, Some(225.0));
+        assert!(parse_linear_gradient("linear-gradient(to top top, red, blue)").is_none());
+        assert!(parse_linear_gradient("linear-gradient(red, blue, green)").is_none());
+        assert!(parse_linear_gradient("linear-gradient(red 120%, blue)").is_none());
+        assert!(parse_linear_gradient("radial-gradient(red, blue)").is_none());
+    }
 }

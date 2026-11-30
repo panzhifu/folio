@@ -2,9 +2,10 @@
 //!
 //! 从 `css::computed` 切出来只因为 computed.rs 贴着行数上限；对外路径经 `pub use` 保持不变。
 
-use super::Length;
+use super::{Color, Length};
 
-/// 背景图的一层：`background-image` 的一个 `url()` 加上与它**配对**的摆法三件。
+/// 背景的一层：`background-image` 的一个 `url()` 或一段 `linear-gradient(...)`，
+/// 加上与它**配对**的摆法三件。
 ///
 /// 存的是 CSS 侧的原始数，一块背景图真正落在哪、多大要等排版期拿到盒尺寸才算得出
 /// （`cover` / `contain` / 百分比都要读那一个盒），所以这里不带任何 px 结果。
@@ -15,8 +16,11 @@ use super::Length;
 /// 同一个口径，理由也同一条：那两样随图片索引变，烘进这张表就是第二个真相。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BackgroundLayer {
-    /// `None` = 这一层是 `background-image: none`（作者明确不要图），不是「没写过」。
+    /// `None` = 这一层既不是 `url()` 也不是渐变（作者写了 `none`，或没写过图）。
     pub image: Option<String>,
+    /// `linear-gradient(...)`：角度与色标按 CSS 原文保留，落在哪、多大仍由下面三件决定。
+    /// 渐变不查图片索引，但和图片一样按层叠顺序参与绘制；与 `image` 同时有值是非法写法。
+    pub gradient: Option<LinearGradient>,
     pub size: BackgroundSize,
     pub position: BackgroundPosition,
     pub repeat: BackgroundRepeat,
@@ -25,6 +29,26 @@ pub struct BackgroundLayer {
     /// 所以这一章至少占一屏高（见 `layout::layout_inner`）。挂在普通块上的 `fixed`
     /// 仍与 `scroll` 同效 —— 流式排版里没有「钉在视口」的对应物。
     pub attachment: BackgroundAttachment,
+}
+
+/// 一重 `linear-gradient` 的 CSS 原始参数：角度按度存，色标按书写顺序。
+///
+/// 角度 `None` 是 CSS 的缺省 `to bottom`；色标位置 `None` 是浏览器按相邻色标均分的那种。
+/// 这里不做 px 折算，也不把颜色折成主题色 —— 那是绘制期的事。
+///
+/// **只收两个色标**：pinned GPUI 的 `Background` 只有两个 `LinearColorStop` 槽，
+/// 三标及以上在解析期就整条判不认识（`ignored`），而不是悄悄用首尾近似。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LinearGradient {
+    pub angle_deg: Option<f32>,
+    pub stops: Vec<GradientStop>,
+}
+
+/// 渐变的一个色标。位置是 0–1；没写位置就留 `None` 交给绘制期均分。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GradientStop {
+    pub color: Color,
+    pub position: Option<f32>,
 }
 
 /// `background-attachment`。

@@ -450,7 +450,7 @@ mod tests {
     /// 正文里那些标记真的变成了**结构**，不是一行字。可见文本对不对由契约那条管，
     /// 这一条管的是「排版引擎拿得到什么」：列表要有 `<li>`（`css::ua` 给它 `Display::ListItem`，
     /// 那个圆点才有地方画），引用要有 `<blockquote>`（左右那两道缩进从它来），
-    /// 围栏要有 `<pre>`（`white_space_pre` 靠它，否则代码的对齐全塌）。
+    /// 围栏要有 `<pre>`（`white-space: pre` 靠它，否则代码的对齐全塌）。
     #[test]
     fn markers_land_on_tags_the_engine_already_knows() {
         let (_, flow) = opened(

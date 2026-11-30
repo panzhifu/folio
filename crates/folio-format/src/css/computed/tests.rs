@@ -6,9 +6,10 @@
 use crate::css::computed::{
     BackgroundAttachment, BackgroundAxis, BackgroundClip, BackgroundEdge, BackgroundPosition,
     BackgroundSize, BackgroundTile, BorderEdge, BorderStyle, BoxSizing, BreakWhen, Clear, Color,
-    ComputedStyle, DeclStatus, DecorationStyle, Direction, Display, Float, GridTrack, Hyphens,
-    Length, ListStyle, RubyAlign, RubyPosition, StyledDom, TextAlign, TextJustify, WordBreak,
-    WritingMode, cascade, declaration_status,
+    ComputedStyle, DeclStatus, DecorationStyle, Direction, Display, EmphasisPosition,
+    EmphasisStyle, Float, GridTrack, Hyphens, Length, ListStyle, RubyAlign, RubyPosition,
+    StyledDom, TextAlign, TextJustify, WhiteSpace, WordBreak, WritingMode, cascade,
+    declaration_status,
 };
 
 mod flex_styles;
@@ -572,7 +573,7 @@ fn bad_values_fall_back_to_the_inherited_or_default_number() {
 #[test]
 fn white_space_pre_is_tracked() {
     let page = author("<pre>文</pre>", "pre { white-space: pre }");
-    assert!(style(&page, tag(&page, "pre")).white_space_pre);
+    assert_eq!(style(&page, tag(&page, "pre")).white_space, WhiteSpace::Pre);
     assert_eq!(page.styled.ignored, 0);
 }
 
@@ -1202,9 +1203,9 @@ fn text_decorations_are_recorded_per_line_kind() {
     assert_eq!(page.styled.ignored, 0);
 }
 
-/// 线型与颜色 token 真进样式；`overline` 画不出来就整条不接。
+/// 线型与颜色 token 真进样式；上划线也接住了，与下划线/删除线一起记在样式里。
 #[test]
-fn decoration_line_style_and_color_tokens_are_recognised_but_overline_is_not() {
+fn decoration_line_style_and_color_tokens_are_recognised_and_overline_applied() {
     let page = author(
         "<div class=\"a\"></div><div class=\"b\"></div>",
         ".a { text-decoration: underline wavy #f00 } .b { text-decoration: overline }",
@@ -1213,11 +1214,10 @@ fn decoration_line_style_and_color_tokens_are_recognised_but_overline_is_not() {
     assert!(a.underline, "线型与颜色不改变「有没有下划线」这件事");
     assert_eq!(a.decoration_style, DecorationStyle::Wavy);
     assert_eq!(a.decoration_color, Some(Color(255, 0, 0, 255)));
-    assert!(
-        !style(&page, class(&page, "b")).underline,
-        "overline 画不出来，不该显示成接住了"
-    );
-    assert_eq!(page.styled.ignored, 1, "只有 overline 那条计 ignored");
+    let b = style(&page, class(&page, "b"));
+    assert!(b.overline, "上划线现在真进样式");
+    assert!(!b.underline && !b.line_through, "没写的两条线不该跟着出现");
+    assert_eq!(page.styled.ignored, 0);
 }
 
 /// 装饰线在 CSS 里不是继承属性，但会向后代**传播**；形状与颜色跟着同一条走，
@@ -1590,15 +1590,31 @@ fn a_short_background_list_cycles_over_the_layers() {
     );
 }
 
-/// 渐变这一版不画。**整条判不认识**：折成「这一层没有图」会把作者的渐变底块
-/// 悄悄画空，屏幕上与「书里本来没写」长得一模一样。
+/// 两色标 `linear-gradient` 现在是**真生效**的背景层：解析进 `background_layers`，
+/// 不占 `ignored`。三层及以上的渐变仍整条判不认识（GPUI 只有两个色标槽）。
 #[test]
-fn a_gradient_background_is_counted_as_unrecognized() {
+fn a_gradient_background_is_applied_and_three_stops_are_not() {
     let page = author(
         "<p class=t>正文</p>",
         ".t { background: linear-gradient(#fff, #000) }",
     );
-    assert_eq!(page.styled.ignored, 1, "整条作废并计进 ignored");
+    assert_eq!(page.styled.ignored, 0, "两色标渐变不该再计进 ignored");
+    let own = style(&page, class(&page, "t"));
+    let layer = &own.background_layers[0];
+    assert!(layer.image.is_none());
+    let gradient = layer.gradient.as_ref().expect("渐变没进背景层");
+    assert_eq!(gradient.angle_deg, None, "缺省方向留空，绘制期落 to bottom");
+    assert_eq!(gradient.stops.len(), 2);
+    assert_eq!(gradient.stops[0].color, Color(255, 255, 255, 255));
+    assert_eq!(gradient.stops[0].position, Some(0.0));
+    assert_eq!(gradient.stops[1].color, Color(0, 0, 0, 255));
+    assert_eq!(gradient.stops[1].position, Some(1.0));
+
+    let page = author(
+        "<p class=t>正文</p>",
+        ".t { background-image: linear-gradient(red, green, blue) }",
+    );
+    assert_eq!(page.styled.ignored, 1, "三色标不该被偷偷截成两色");
     assert!(style(&page, class(&page, "t")).background_layers.is_empty());
 
     // 四值边缘语法同样判不认识（见 `parse_background_position` 那条注释）。图那一层
@@ -1657,6 +1673,11 @@ fn the_background_layers_change_the_style_hash() {
             ".t { background-image: url(a.png); background-size: cover; background-attachment: fixed }"
         ),
         "只改连接方式也要换哈希（根上的 fixed 撑一屏，排版键得跟着变）"
+    );
+    assert_ne!(
+        of(base),
+        of(".t { background-image: linear-gradient(red, blue); background-size: cover }"),
+        "只改渐变色标也要换哈希，否则块缓存画旧"
     );
 }
 
@@ -2793,34 +2814,25 @@ fn the_spacing_keywords_normal_reset_an_inherited_track() {
     assert_eq!(page.styled.ignored, 0);
 }
 
-/// `white-space`：`pre` / `pre-wrap` 置「保留换行」标记，`normal` 关掉它，`nowrap` 走
-/// 正交的「合并空白但不换行」标记（2026-11-23 接上）。`pre-line` 仍未接。
+/// `white-space` 四档各自成值；`pre` 与 `pre-wrap` 不再共用一个「保留」位，
+/// 继承按 CSS 传播。`pre-line` / `break-spaces` 仍判不认识。
 #[test]
-fn white_space_pre_wrap_shares_the_pre_flag_and_nowrap_is_its_own_flag() {
+fn white_space_modes_are_distinct_and_inherited() {
     let page = author(
-        "<p class=a>一</p><p class=b>二</p><p class=c>三</p><p class=d>四</p>",
-        ".a { white-space: pre } .b { white-space: pre-wrap } \
-         .c { white-space: normal } .d { white-space: nowrap }",
+        "<div class=root><p class=a>一</p><p class=b>二</p><p class=c>三</p><p class=d>四</p><p class=e>五</p></div>",
+        ".root { white-space: pre-wrap } .a { white-space: pre }          .c { white-space: normal } .d { white-space: nowrap }          .e { white-space: pre-line }",
     );
     let find = |c: &str| class(&page, c);
-    assert!(style(&page, find("a")).white_space_pre);
-    assert!(
-        style(&page, find("b")).white_space_pre,
-        "`pre-wrap` 与 `pre` 同一档"
+    assert_eq!(style(&page, find("a")).white_space, WhiteSpace::Pre);
+    assert_eq!(style(&page, find("b")).white_space, WhiteSpace::PreWrap);
+    assert_eq!(style(&page, find("c")).white_space, WhiteSpace::Normal);
+    assert_eq!(style(&page, find("d")).white_space, WhiteSpace::Nowrap);
+    assert_eq!(
+        style(&page, find("e")).white_space,
+        WhiteSpace::PreWrap,
+        "不认识的值不改继承值"
     );
-    assert!(
-        !style(&page, find("c")).white_space_pre,
-        "`normal` 要关掉它"
-    );
-    assert!(
-        style(&page, find("d")).white_space_nowrap,
-        "`nowrap` 走独立的 nowrap 标记"
-    );
-    assert!(
-        !style(&page, find("d")).white_space_pre,
-        "`nowrap` 不保留空白，只不换行"
-    );
-    assert_eq!(page.styled.ignored, 0, "四态全部接住，无落差");
+    assert_eq!(page.styled.ignored, 1, "只有 `pre-line` 计不认识");
 }
 
 /// `display: list-item` 是「画标记」那一档的唯一入口（UA 只给 `<li>`），
@@ -3045,7 +3057,7 @@ fn background_position_keywords_fill_the_other_axis_with_center() {
 
 /// `text-decoration-line` 是简写的**长手别名**，从前一次没写过；线型与厚度那几个
 /// token（`solid` / `double` / `dashed`）认得但画法不变（一律 1px 实线、按当前文字色），
-/// `overline` 仍然整条不接。这里钉「不作废」与「不假装接住了线型」两件事。
+/// `overline` 现在也是真生效的线种。这里钉「不作废」与「不假装接住了线型」两件事。
 #[test]
 fn the_decoration_line_alias_and_the_line_style_tokens() {
     let page = author(
@@ -3068,14 +3080,8 @@ fn the_decoration_line_alias_and_the_line_style_tokens() {
         "长手别名与三种线型都认得：报成落差不对，报成接住了线型也不对"
     );
     let over = author("<p>x</p>", "p { text-decoration: overline }");
-    assert_eq!(
-        over.styled.ignored, 1,
-        "`overline` 画不出来，仍要整条判不认识"
-    );
-    assert!(
-        !style(&over, tag(&over, "p")).underline,
-        "作废的声明不许留下半个下划线"
-    );
+    assert_eq!(over.styled.ignored, 0, "`overline` 是认得的线种");
+    assert!(style(&over, tag(&over, "p")).overline);
 }
 
 /// `list-style-type: disc` 是 CSS 初值 —— 光断言值会空过，所以让它去**盖掉**父层的
@@ -3200,13 +3206,19 @@ fn text_stroke_parses_inherits_and_rejects_bad_values() {
          .c { -webkit-text-stroke-color: #f00 } \
          .d { -webkit-text-stroke: -webkit-text }",
     );
-    let a = style(&page, class(&page, "a")).text_stroke.expect("继承来的描边");
+    let a = style(&page, class(&page, "a"))
+        .text_stroke
+        .expect("继承来的描边");
     assert_eq!(a.width, 1.0);
     assert_eq!(a.color, Some(Color(0x12, 0x34, 0x56, 0xff)));
-    let b = style(&page, class(&page, "b")).text_stroke.expect("子属性保留继承色");
+    let b = style(&page, class(&page, "b"))
+        .text_stroke
+        .expect("子属性保留继承色");
     assert_eq!(b.width, 2.0);
     assert_eq!(b.color, Some(Color(0x12, 0x34, 0x56, 0xff)));
-    let c = style(&page, class(&page, "c")).text_stroke.expect("子属性保留继承宽");
+    let c = style(&page, class(&page, "c"))
+        .text_stroke
+        .expect("子属性保留继承宽");
     assert_eq!(c.width, 1.0);
     assert_eq!(c.color, Some(Color(0xff, 0, 0, 0xff)));
     assert!(style(&page, class(&page, "d")).text_stroke.is_some());
@@ -3745,4 +3757,128 @@ fn ruby_alignment_inherits_and_the_prefixed_aliases_fold_into_it() {
         "作废的声明不改已有值"
     );
     assert_eq!(bad.styled.ignored, 1, "`justify` 仍要计不认识");
+}
+
+/// 着重号的形状/位置/颜色按 CSS 继承链落到文字上；两段位置可换序，单值默认 `right`。
+#[test]
+fn text_emphasis_carries_the_secondary_axis_and_shapes_through_inheritance() {
+    let page = author(
+        "<div class=root><p class=a>一</p><p class=b>二</p><p class=c>三</p><p class=d>四</p></div>",
+        ".root { text-emphasis: filled dot #123456 under right } \
+         .b { text-emphasis-position: over left } \
+         .c { text-emphasis-style: double-circle; text-emphasis-position: left under } \
+         .d { text-emphasis-position: under middle }",
+    );
+    let root = style(&page, class(&page, "root"));
+    assert_eq!(root.text_emphasis, EmphasisStyle::FilledDot);
+    assert_eq!(
+        root.text_emphasis_color,
+        Some(Color(0x12, 0x34, 0x56, 0xff))
+    );
+    assert_eq!(root.text_emphasis_position, EmphasisPosition::UnderRight);
+    let a = style(&page, class(&page, "a"));
+    assert_eq!(a.text_emphasis_position, EmphasisPosition::UnderRight);
+    assert_eq!(a.text_emphasis_color, root.text_emphasis_color);
+    let b = style(&page, class(&page, "b"));
+    assert_eq!(b.text_emphasis_position, EmphasisPosition::OverLeft);
+    assert_eq!(
+        b.text_emphasis,
+        EmphasisStyle::FilledDot,
+        "位置声明不改形状"
+    );
+    let c = style(&page, class(&page, "c"));
+    assert_eq!(c.text_emphasis, EmphasisStyle::DoubleCircle);
+    assert_eq!(c.text_emphasis_position, EmphasisPosition::UnderLeft);
+    assert_eq!(
+        style(&page, class(&page, "d")).text_emphasis_position,
+        EmphasisPosition::UnderRight,
+        "无效次轴不改已有值"
+    );
+    assert_eq!(page.styled.ignored, 1, "只有 `under middle` 计不认识");
+}
+
+/// 默认次轴 `right` 要把单值 `over` / `under` 和带 `right` 的双值折成同一格。
+#[test]
+fn text_emphasis_single_value_defaults_to_the_right_side() {
+    let page = author(
+        "<p class=a>一</p><p class=b>二</p><p class=c>三</p>",
+        ".a { text-emphasis-position: over } \
+         .b { text-emphasis-position: over right } \
+         .c { text-emphasis-position: right under }",
+    );
+    assert_eq!(
+        style(&page, class(&page, "a")).text_emphasis_position,
+        EmphasisPosition::OverRight
+    );
+    assert_eq!(
+        style(&page, class(&page, "b")).text_emphasis_position,
+        EmphasisPosition::OverRight
+    );
+    assert_eq!(
+        style(&page, class(&page, "c")).text_emphasis_position,
+        EmphasisPosition::UnderRight
+    );
+    assert_eq!(page.styled.ignored, 0);
+}
+
+/// `box-shadow` 的第四长度是 spread：正负都要过，内阴影同样带过去；多一层少一长度
+/// 都不该被当成有效声明。这里是样式层，`ignored` 计数也要跟着判对。
+#[test]
+fn box_shadow_spread_is_parsed_and_counted() {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    use std::sync::Arc;
+
+    use crate::css::computed::ShadowLayer;
+
+    let page = author(
+        "<p class=a>一</p><p class=b>二</p><p class=c>三</p><p class=d>四</p>",
+        ".a { box-shadow: 1px 2px 3px 4px #123456 } \
+         .b { box-shadow: inset 2px 3px 0 -1px } \
+         .c { box-shadow: 1px 2px 3px 4px 5px } \
+         .d { box-shadow: 2px }",
+    );
+    let a = &style(&page, class(&page, "a")).box_shadows;
+    assert_eq!(a.len(), 1);
+    assert_eq!(
+        (a[0].dx, a[0].dy, a[0].blur, a[0].spread),
+        (1.0, 2.0, 3.0, 4.0)
+    );
+    assert_eq!(a[0].color, Some(Color(0x12, 0x34, 0x56, 0xff)));
+
+    let b = &style(&page, class(&page, "b")).box_shadows;
+    assert_eq!(b.len(), 1);
+    assert!(b[0].inset);
+    assert_eq!(b[0].spread, -1.0);
+    assert_eq!(b[0].blur, 0.0, "显式 0 模糊要留在第三格");
+
+    assert!(style(&page, class(&page, "c")).box_shadows.is_empty());
+    assert!(style(&page, class(&page, "d")).box_shadows.is_empty());
+    assert_eq!(page.styled.ignored, 2, "只有五长度与单长度两条不认识");
+
+    let layer = ShadowLayer {
+        dx: 1.0,
+        dy: 2.0,
+        blur: 3.0,
+        spread: 4.0,
+        inset: false,
+        color: None,
+    };
+    let spread = ComputedStyle {
+        box_shadows: Arc::from([layer]),
+        ..ComputedStyle::default()
+    };
+    let flat = ComputedStyle {
+        box_shadows: Arc::from([ShadowLayer {
+            spread: 0.0,
+            ..layer
+        }]),
+        ..ComputedStyle::default()
+    };
+    let h = |s: &ComputedStyle| {
+        let mut hasher = DefaultHasher::new();
+        s.hash(&mut hasher);
+        hasher.finish()
+    };
+    assert_ne!(h(&spread), h(&flat), "spread 变了块缓存键必须变");
 }

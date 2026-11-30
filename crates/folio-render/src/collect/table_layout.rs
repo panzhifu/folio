@@ -286,7 +286,7 @@ impl<'a> Ctx<'a> {
             &[cell],
             self.dom,
             self.styles,
-            style.white_space_pre,
+            style.white_space,
             self.images,
             self.measure,
             Sizes {

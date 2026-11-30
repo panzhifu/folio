@@ -4,11 +4,12 @@
 //! [`GlyphRun`] 与 shaping 结果，不碰元素树，也不改绘制顺序。
 
 use folio_core::content::format::css::computed::{
-    DecorationStyle, EmphasisPosition, FontSmoothing, TextShadow, Transform,
+    DecorationStyle, EmphasisPosition, EmphasisStyle, FontSmoothing, TextShadow, Transform,
+    WritingMode,
 };
 use gpui_kit::{
-    Bounds, Hsla, LineLayout, Pixels, Point, StrikethroughStyle, TextRenderingMode, UnderlineStyle,
-    Window, fill, point, px, size,
+    Bounds, Hsla, LineLayout, PathBuilder, Pixels, Point, StrikethroughStyle, TextRenderingMode,
+    UnderlineStyle, Window, fill, point, px, size,
 };
 
 use super::{GlyphRun, for_each_glyph, shape};
@@ -58,6 +59,23 @@ pub(super) fn decoration_y(
     let underline = top + baseline_offset + descent * 0.618;
     let strikethrough = top + (ascent * 0.5 + baseline_offset) * 0.5;
     (underline, strikethrough)
+}
+
+/// `text-decoration: overline` 的落点：从字形盒顶往基线方向走一个 ascent 的 0.382。
+///
+/// gpui 只对下划线公开了 `underline_y_offset`（盒底再吃 descent 的 0.618），上划线
+/// 没有对应函数。取同一条对称系数（`1 − 0.618`）让两线相对各自那一端等距；
+/// 仍然从**盒顶**量，字号变化时与下划线一起涨缩，不会在某一档字号贴到字上。
+pub(super) fn overline_y(
+    baseline: Pixels,
+    box_height: Pixels,
+    ascent: Pixels,
+    _descent: Pixels,
+) -> Pixels {
+    let padding_top = (box_height - ascent - _descent) / 2.;
+    let baseline_offset = padding_top + ascent;
+    let top = baseline - baseline_offset;
+    top + ascent * 0.382
 }
 
 /// 一层 `text-shadow` 要画几份、各偏移多少、各用多少不透明度（相对文字色的 alpha）。
@@ -205,12 +223,34 @@ fn paint_decor_line(
     }
 }
 
-/// `text-emphasis` 着重号：逐字形在基线**上方**（over）或**下方**（under）点一个小方块近似圆点。
+/// 一个着重号的物理量：沿字轴走到字心，再按横排主轴 / 竖排次轴走到该在的一侧。
 ///
-/// 近似说明（如实记录）：`ShapedGlyph` 不带字形前进量，这里按字符类别估每字中心
-/// （CJK ~1em、拉丁/空格 ~0.5em），空白字符不点。`open dot` / `triangle` / `sesame`
-/// 这些变体统一画成实心小方块 —— 形状区分留待后续，先保证「着重号出现在该在的位置」。
-/// 横竖两轴经 `flow.project_delta` 折成物理位移，竖排不会画到错的一侧。
+/// 横排按 CSS 的主轴 `over`/`under`，竖排按 CSS 的次轴 `left`/`right`；单值默认 `right`。
+/// 正负号仍只写在 [`WritingMode::project_delta`] 一处，这里只给「离基线多远」这个纯量。
+pub(super) fn emphasis_depth(flow: WritingMode, position: EmphasisPosition, font_size: f32) -> f32 {
+    if flow.is_vertical() {
+        // `project_delta` 里 vertical-rl 的正 depth 往左、vertical-lr 往右；这里只按
+        // 目标的物理左右给 depth，符号仍不在这里第二次翻转。
+        let left = position.on_left();
+        let sign = match (flow, left) {
+            (WritingMode::VerticalRl, false) | (WritingMode::VerticalLr, true) => -1.0,
+            (WritingMode::VerticalRl, true) | (WritingMode::VerticalLr, false) => 1.0,
+            _ => unreachable!(),
+        };
+        sign * font_size * 0.85
+    } else if position.is_over() {
+        -font_size * 0.85
+    } else {
+        font_size * 0.15
+    }
+}
+
+/// 逐字形把一 run 的着重号汇成一条路径：一个 run 一次 `paint_path`，不为每个字建路径。
+///
+/// `ShapedGlyph` 不带 advance，字心仍按字符类别估（CJK ~1em、拉丁 ~0.5em），空白不点。
+/// 五种形状共用这一条路径，但各有自己的轮廓：dot 是圆、circle 是大圆、double-circle 是
+/// 同心环、triangle 是三角、sesame 是上下尖的柳叶；open dot 是空心环。形状只影响墨迹，
+/// 不改 shaping、字宽与命中。
 pub(super) fn paint_emphasis(
     window: &mut Window,
     origin: Point<Pixels>,
@@ -219,11 +259,10 @@ pub(super) fn paint_emphasis(
 ) {
     let fs = run.font_size;
     let color = run.emphasis_color.unwrap_or(run.color).opacity(run.opacity);
-    let dot = (fs * 0.16).max(1.0);
-    let depth = match run.emphasis_position {
-        EmphasisPosition::Over => -fs * 0.85,
-        EmphasisPosition::Under => fs * 0.15,
-    };
+    let radius = (fs * 0.16).max(1.0) / 2.0;
+    let depth = emphasis_depth(run.flow, run.emphasis_position, fs);
+    let mut path = PathBuilder::fill();
+    let mut painted = false;
     for_each_glyph(run, shaped, |x, y, _run, glyph| {
         let Some(ch) = run.text.get(glyph.index..).and_then(|s| s.chars().next()) else {
             return;
@@ -233,15 +272,88 @@ pub(super) fn paint_emphasis(
         }
         let advance = if (ch as u32) >= 0x2e80 { fs } else { fs * 0.5 };
         let (ddx, ddy) = run.flow.project_delta(advance * 0.5, depth);
-        let center = point(origin.x + px(x + ddx), origin.y + px(y + ddy));
-        window.paint_quad(fill(
-            Bounds::new(
-                point(center.x - px(dot / 2.0), center.y - px(dot / 2.0)),
-                size(px(dot), px(dot)),
-            ),
-            color,
-        ));
+        let cx = origin.x + px(x + ddx);
+        let cy = origin.y + px(y + ddy);
+        painted = true;
+        match run.emphasis {
+            EmphasisStyle::FilledDot | EmphasisStyle::OpenDot | EmphasisStyle::FilledCircle => {
+                let r = if run.emphasis == EmphasisStyle::FilledCircle {
+                    radius * 1.7
+                } else {
+                    radius
+                };
+                if run.emphasis == EmphasisStyle::OpenDot {
+                    let outline = (r * 0.35).max(0.5);
+                    add_circle(&mut path, cx, cy, r);
+                    add_circle(&mut path, cx, cy, r - outline);
+                } else {
+                    add_circle(&mut path, cx, cy, r);
+                }
+            }
+            EmphasisStyle::DoubleCircle => {
+                let r = radius * 1.7;
+                let outline = (r * 0.25).max(0.5);
+                add_circle(&mut path, cx, cy, r);
+                add_circle(&mut path, cx, cy, r - outline);
+            }
+            EmphasisStyle::Triangle => {
+                let r = radius * 1.5;
+                path.move_to(point(cx, cy - px(r)));
+                path.line_to(point(cx + px(r), cy + px(r * 0.75)));
+                path.line_to(point(cx - px(r), cy + px(r * 0.75)));
+                path.close();
+            }
+            EmphasisStyle::Sesame => {
+                let rx = radius * 0.85;
+                let ry = radius * 1.7;
+                path.move_to(point(cx, cy - px(ry)));
+                path.cubic_bezier_to(
+                    point(cx, cy + px(ry)),
+                    point(cx + px(rx * 2.0), cy - px(ry * 0.45)),
+                    point(cx + px(rx * 2.0), cy + px(ry * 0.45)),
+                );
+                path.cubic_bezier_to(
+                    point(cx, cy - px(ry)),
+                    point(cx - px(rx * 2.0), cy + px(ry * 0.45)),
+                    point(cx - px(rx * 2.0), cy - px(ry * 0.45)),
+                );
+                path.close();
+            }
+            EmphasisStyle::None => {}
+        }
     });
+    if painted && let Ok(built) = path.build() {
+        window.paint_path(built, color);
+    }
+}
+
+/// 用两段三次贝塞尔画圆；`0.5523` 是四分之一圆切线控制点比例的近似值。
+fn add_circle(path: &mut PathBuilder, cx: Pixels, cy: Pixels, r: f32) {
+    let x = f32::from(cx);
+    let y = f32::from(cy);
+    let k = r * 0.5523;
+    path.move_to(point(px(x + r), px(y)));
+    path.cubic_bezier_to(
+        point(px(x), px(y + r)),
+        point(px(x + r), px(y + k)),
+        point(px(x + k), px(y + r)),
+    );
+    path.cubic_bezier_to(
+        point(px(x - r), px(y)),
+        point(px(x - k), px(y + r)),
+        point(px(x - r), px(y + k)),
+    );
+    path.cubic_bezier_to(
+        point(px(x), px(y - r)),
+        point(px(x - r), px(y - k)),
+        point(px(x - k), px(y - r)),
+    );
+    path.cubic_bezier_to(
+        point(px(x + r), px(y)),
+        point(px(x + k), px(y - r)),
+        point(px(x + r), px(y - k)),
+    );
+    path.close();
 }
 
 /// 横排那一支调用的装饰线入口：名字单独一层，`paint_run` 不必知道实线/波浪的分支。
@@ -258,8 +370,10 @@ pub(super) fn paint_rule(
 
 #[cfg(test)]
 mod tests {
-    use super::rendering_mode;
-    use folio_core::content::format::css::computed::FontSmoothing;
+    use super::{emphasis_depth, rendering_mode};
+    use folio_core::content::format::css::computed::{
+        EmphasisPosition, FontSmoothing, WritingMode,
+    };
     use gpui_kit::TextRenderingMode;
 
     #[test]
@@ -279,6 +393,35 @@ mod tests {
         assert_eq!(
             rendering_mode(FontSmoothing::None),
             TextRenderingMode::Aliased
+        );
+    }
+
+    #[test]
+    fn emphasis_position_uses_over_under_in_horizontal_and_left_right_in_vertical() {
+        let fs = 16.0;
+        assert_eq!(
+            emphasis_depth(WritingMode::HorizontalTb, EmphasisPosition::OverRight, fs),
+            -13.6
+        );
+        assert_eq!(
+            emphasis_depth(WritingMode::HorizontalTb, EmphasisPosition::UnderRight, fs),
+            2.4
+        );
+        assert_eq!(
+            emphasis_depth(WritingMode::VerticalRl, EmphasisPosition::UnderRight, fs),
+            -13.6
+        );
+        assert_eq!(
+            emphasis_depth(WritingMode::VerticalRl, EmphasisPosition::OverLeft, fs),
+            13.6
+        );
+        assert_eq!(
+            emphasis_depth(WritingMode::VerticalLr, EmphasisPosition::UnderRight, fs),
+            13.6
+        );
+        assert_eq!(
+            emphasis_depth(WritingMode::VerticalLr, EmphasisPosition::UnderLeft, fs),
+            -13.6
         );
     }
 }

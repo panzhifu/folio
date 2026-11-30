@@ -11,19 +11,19 @@ pub(crate) use values::{apply_in_cascade_order, parse_inline_style};
 
 use super::{
     AlignContent, AlignItems, BackgroundClip, BorderStyle, BoxSizing, CellVAlign, ComputedStyle,
-    DecorationStyle, Direction, Display, EmphasisPosition, FlexDirection, FlexWrap, Hyphens,
-    InlineVAlign, JustifyContent, JustifySelf, KNOWN_UNIMPLEMENTED, Length, ObjectFit, Overflow,
-    Positioning, RubyAlign, RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign,
-    TextJustify, TextStroke, TextTransform, Visibility, WordBreak,
+    DecorationStyle, Direction, Display, FlexDirection, FlexWrap, Hyphens, InlineVAlign,
+    JustifyContent, JustifySelf, KNOWN_UNIMPLEMENTED, Length, ObjectFit, Overflow, Positioning,
+    RubyAlign, RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign, TextJustify, TextStroke,
+    TextTransform, Visibility, WhiteSpace, WordBreak,
 };
 use crate::css::Declaration;
 use crate::css::features;
 use crate::css::value::{
-    box_side_px, box_sides, edge_length, parse_baseline_shift, parse_bleed, parse_border_radius,
-    parse_break_when, parse_clear, parse_color, parse_count, parse_decoration, parse_float,
-    parse_font_family_list, parse_font_size, parse_font_weight, parse_line_height,
-    length_px, parse_list_style, parse_text_shadow, parse_text_stroke, parse_writing_mode,
-    relative_weight, set_edge, set_length, set_margin, set_min_length, set_px,
+    box_side_px, box_sides, edge_length, length_px, parse_baseline_shift, parse_bleed,
+    parse_border_radius, parse_break_when, parse_clear, parse_color, parse_count, parse_decoration,
+    parse_float, parse_font_family_list, parse_font_size, parse_font_weight, parse_line_height,
+    parse_list_style, parse_text_shadow, parse_text_stroke, parse_writing_mode, relative_weight,
+    set_edge, set_length, set_margin, set_min_length, set_px,
 };
 
 #[inline]
@@ -328,15 +328,16 @@ pub(super) fn apply(
         | "text-decoration-line"
         | "-webkit-text-decoration"
         | "-webkit-text-decoration-line" => match parse_decoration(value) {
-            Some((underline, line_through)) => {
+            Some((underline, line_through, overline)) => {
                 style.underline = underline;
                 style.line_through = line_through;
+                style.overline = overline;
                 // 简写里的线型与颜色（`underline wavy #f00`）只在真简写上认：
                 // `text-decoration-line` 按规范只收线种，不能顺手把 `wavy` 吃掉。
                 if matches!(
                     decl.property.as_str(),
                     "text-decoration" | "-webkit-text-decoration"
-                ) && (underline || line_through)
+                ) && (underline || line_through || overline)
                 {
                     // 简写没写的部分按初值重置（`solid` / 跟字色），与 CSS 一致；
                     // 不然前一条 `text-decoration-style: wavy` 会漏到这一条后面。
@@ -516,7 +517,10 @@ pub(super) fn apply(
         "background-image" => match parse_background_image_list(value) {
             Some(list) => {
                 let count = list.len();
-                for_each_layer(style, count, |layer, i| layer.image = list[i].clone());
+                for_each_layer(style, count, |layer, i| {
+                    layer.image = list[i].0.clone();
+                    layer.gradient = list[i].1.clone();
+                });
                 true
             }
             None => false,
@@ -586,19 +590,17 @@ pub(super) fn apply(
             }
             None => false,
         },
-        "-webkit-text-stroke-width" => {
-            match length_px(value, own, root_px) {
-                Some(width) if width >= 0.0 => {
-                    let stroke = style.text_stroke.get_or_insert(TextStroke {
-                        width: 0.0,
-                        color: None,
-                    });
-                    stroke.width = width;
-                    true
-                }
-                _ => false,
+        "-webkit-text-stroke-width" => match length_px(value, own, root_px) {
+            Some(width) if width >= 0.0 => {
+                let stroke = style.text_stroke.get_or_insert(TextStroke {
+                    width: 0.0,
+                    color: None,
+                });
+                stroke.width = width;
+                true
             }
-        }
+            _ => false,
+        },
         "-webkit-text-stroke-color" => {
             if value.eq_ignore_ascii_case("currentcolor") {
                 let stroke = style.text_stroke.get_or_insert(TextStroke {
@@ -964,19 +966,13 @@ pub(super) fn apply(
         },
         "text-emphasis-position"
         | "-webkit-text-emphasis-position"
-        | "-epub-text-emphasis-position" => {
-            let low = value.to_ascii_lowercase();
-            // `under [right]` / `over [left]`：只看第一个定位词，左右是竖排的次轴。
-            if low.starts_with("under") {
-                style.text_emphasis_position = EmphasisPosition::Under;
+        | "-epub-text-emphasis-position" => match parse_text_emphasis_position(value) {
+            Some(position) => {
+                style.text_emphasis_position = position;
                 true
-            } else if low.starts_with("over") {
-                style.text_emphasis_position = EmphasisPosition::Over;
-                true
-            } else {
-                false
             }
-        }
+            None => false,
+        },
         // ---- box-shadow（含 inset / 多值）----
         "box-shadow" | "-webkit-box-shadow" => apply_box_shadow(style, value, own, root_px),
         // ---- outline / outline-offset ----
@@ -1221,19 +1217,19 @@ pub(super) fn apply(
         },
         "white-space" => match value.to_ascii_lowercase().as_str() {
             "normal" => {
-                style.white_space_pre = false;
-                style.white_space_nowrap = false;
+                style.white_space = WhiteSpace::Normal;
                 true
             }
-            "pre" | "pre-wrap" => {
-                style.white_space_pre = true;
-                style.white_space_nowrap = false;
+            "pre" => {
+                style.white_space = WhiteSpace::Pre;
+                true
+            }
+            "pre-wrap" => {
+                style.white_space = WhiteSpace::PreWrap;
                 true
             }
             "nowrap" => {
-                // 合并空白但不换行：与 pre 的正交位，断行阶段据此整段不折。
-                style.white_space_pre = false;
-                style.white_space_nowrap = true;
+                style.white_space = WhiteSpace::Nowrap;
                 true
             }
             _ => false,

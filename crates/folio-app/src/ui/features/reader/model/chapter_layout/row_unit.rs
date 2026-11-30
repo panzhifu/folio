@@ -42,6 +42,7 @@ pub struct RowUnit {
     pub box_height: f32,
     pub underline: bool,
     pub line_through: bool,
+    pub overline: bool,
     /// `text-decoration-style` / `text-decoration-color`：形状与颜色。
     pub decoration_style: DecorationStyle,
     pub decoration_color: Option<Color>,

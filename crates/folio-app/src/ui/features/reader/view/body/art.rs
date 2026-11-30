@@ -46,7 +46,7 @@ pub(super) fn page_backdrop_index(doc: &Document) -> Option<usize> {
     let seeds = doc.decor_seeds();
     if let Some(index) = seeds
         .iter()
-        .position(|seed| seed.full_bleed && !seed.pictures.is_empty())
+        .position(|seed| seed.full_bleed && seed.has_pictures())
     {
         return Some(index);
     }
@@ -55,7 +55,7 @@ pub(super) fn page_backdrop_index(doc: &Document) -> Option<usize> {
     }
     seeds
         .iter()
-        .position(|seed| seed.x.abs() < 0.5 && seed.y.abs() < 0.5 && !seed.pictures.is_empty())
+        .position(|seed| seed.x.abs() < 0.5 && seed.y.abs() < 0.5 && seed.has_pictures())
 }
 
 pub(super) fn current_page_art(book: &Book, want_aspect: f32) -> Option<PageArt> {
@@ -88,7 +88,7 @@ pub(super) fn page_art_for_doc(
     if let Some(seed) = page_backdrop(doc) {
         return Some(PageArt {
             chapter,
-            pictures: seed.pictures.clone(),
+            pictures: seed.pictures().cloned().collect(),
             picture_only: false,
         });
     }

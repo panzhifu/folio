@@ -10,7 +10,9 @@ use folio_core::layout::{AudioRow, DecorSeed};
 use gpui_kit::{Bounds, Hsla, Pixels, point, px, size};
 
 use super::tiles::background_tiles;
-use super::{BlockDecor, BlockOutline, BlockPicture, BlockShadow};
+use super::{
+    BlockBackgroundImage, BlockDecor, BlockGradient, BlockOutline, BlockPicture, BlockShadow,
+};
 use crate::ui::foundation::images::ChapterImages;
 use crate::ui::foundation::style::run_color;
 
@@ -109,7 +111,7 @@ fn place_column_rules(
             } else {
                 [clear, clear, clear, edge]
             },
-            pictures: Vec::new(),
+            background_images: Vec::new(),
             box_shadows: Vec::new(),
             outline: None,
             backdrop_blur: None,
@@ -186,8 +188,32 @@ pub(in crate::ui::features::reader) fn place_decorations(
         };
         let background_rect = fold(seed.background_rect);
         let origin_rect = fold(seed.origin_rect);
-        let mut pictures = Vec::new();
-        for picture in &seed.pictures {
+        let mut background_images = Vec::new();
+        for layer in &seed.background_images {
+            if let Some(gradient) = &layer.gradient {
+                // 解析期保证恰好两个色标；角度缺省是 CSS 的 `to bottom`（gpui 口径 180）。
+                let [from, to] = gradient.stops.as_slice() else {
+                    continue;
+                };
+                let stop = |stop: &folio_core::content::format::css::computed::GradientStop,
+                            default: f32| {
+                    (
+                        run_color(Some(stop.color), foreground),
+                        stop.position.unwrap_or(default),
+                    )
+                };
+                background_images.push(BlockBackgroundImage {
+                    picture: None,
+                    gradient: Some(BlockGradient {
+                        angle_deg: gradient.angle_deg.unwrap_or(180.0),
+                        stops: [stop(from, 0.0), stop(to, 1.0)],
+                    }),
+                });
+                continue;
+            }
+            let Some(picture) = &layer.picture else {
+                continue;
+            };
             let Some(request) = images.decode_request(&picture.href) else {
                 continue;
             };
@@ -210,9 +236,12 @@ pub(in crate::ui::features::reader) fn place_decorations(
             if tiles.is_empty() {
                 continue;
             }
-            pictures.push(BlockPicture {
-                image: request,
-                tiles,
+            background_images.push(BlockBackgroundImage {
+                picture: Some(BlockPicture {
+                    image: request,
+                    tiles,
+                }),
+                gradient: None,
             });
         }
         out.push(BlockDecor {
@@ -249,7 +278,7 @@ pub(in crate::ui::features::reader) fn place_decorations(
                 edge(seed.border[2]),
                 edge(seed.border[3]),
             ],
-            pictures,
+            background_images,
             box_shadows: seed
                 .box_shadows
                 .iter()
@@ -257,6 +286,7 @@ pub(in crate::ui::features::reader) fn place_decorations(
                     dx: shadow.dx,
                     dy: shadow.dy,
                     blur: shadow.blur,
+                    spread: shadow.spread,
                     inset: shadow.inset,
                     color: run_color(shadow.color, foreground),
                 })

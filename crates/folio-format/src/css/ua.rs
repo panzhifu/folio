@@ -9,7 +9,8 @@
 //! UA 值 → 作者声明，所以作者写 `h2 { display: inline }` 时照样能盖掉这里。
 
 use super::computed::{
-    ComputedStyle, Display, GeneratedContent, Length, ListStyle, QuotePair, inherit_from,
+    ComputedStyle, Display, GeneratedContent, Length, ListStyle, QuotePair, WhiteSpace,
+    inherit_from,
 };
 use super::value::{sub_shift, super_shift};
 
@@ -128,7 +129,7 @@ pub fn seed(parent: &ComputedStyle, tag: &str) -> ComputedStyle {
             }
         }
         "pre" => {
-            style.white_space_pre = true;
+            style.white_space = WhiteSpace::Pre;
         }
         "small" => {
             style.font_size = parent.font_size / 1.2;

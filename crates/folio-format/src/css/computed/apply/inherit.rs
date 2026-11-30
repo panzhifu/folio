@@ -74,7 +74,7 @@ pub(crate) fn inherit_from(parent: &ComputedStyle) -> ComputedStyle {
         hyphens: parent.hyphens,
         // 可继承的排版属性：white-space / overflow-wrap / text-emphasis / visibility / quotes
         // 写在 `<body>` 上一次就管全书，靠 inherit_from 这一条链带下去。
-        white_space_nowrap: parent.white_space_nowrap,
+        white_space: parent.white_space,
         overflow_wrap_break: parent.overflow_wrap_break,
         text_emphasis: parent.text_emphasis,
         text_emphasis_color: parent.text_emphasis_color,
@@ -98,6 +98,7 @@ pub(crate) fn inherit_from(parent: &ComputedStyle) -> ComputedStyle {
         // 父级装饰。
         underline: parent.underline,
         line_through: parent.line_through,
+        overline: parent.overline,
         // 形状与颜色跟着同一条「传播按继承近似」走：子元素只继承了下划线布尔，
         // 而线还是子元素那份样式画的，不带上这两格就会把波浪线画成实线、红线变字色。
         decoration_style: parent.decoration_style,

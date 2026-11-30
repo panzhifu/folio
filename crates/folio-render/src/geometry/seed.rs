@@ -8,7 +8,7 @@ use crate::BlockBox;
 use folio_format::css::computed::StyledDom;
 use folio_format::css::computed::{
     BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderStyle, Color, ComputedStyle,
-    Display, ShadowLayer,
+    Display, LinearGradient, ShadowLayer,
 };
 /// 一块要画的装饰的**输入**：几何 + CSS 侧的颜色，主题色一格都没落地。
 ///
@@ -53,12 +53,14 @@ pub struct DecorSeed {
     /// 四角是直的（`ui::reader::view::body::decoration_child` 那一段）。
     /// [`ComputedStyle::corner_radii`]: folio_format::css::computed::ComputedStyle::corner_radii
     pub radius: [f32; 4],
-    /// `background-image` 的那些层，按 CSS 书写顺序（先画的在屏幕上更靠上）。空 = 没图。
+    /// `background-image` 的每一层，按 CSS 书写顺序（先写的在屏幕上更靠上）。
+    /// `gradient` 项是渐变、`picture` 项是 `url()`，绘制时必须按这个顺序交错，
+    /// 否则「渐变在图上」与「图在渐变上」两种写法会画成同一张。空 = 没图。
     ///
-    /// **字节与固有尺寸不在这里**，与 `RowImage::href` 同一个口径：那两样随图片索引变，
+    /// **图片字节与固有尺寸不在这里**，与 `RowImage::href` 同一个口径：那两样随图片索引变，
     /// 每帧现问 `ChapterImages` 才是对的，烘进这张表就是第二个真相。
     /// 摆位要的盒尺寸倒是已经在 `x/y/width/height` 里了。
-    pub pictures: Vec<DecorPicture>,
+    pub background_images: Vec<DecorBackgroundImage>,
     /// `box-shadow` 的层列表（含 `inset`）。色在层叠期已是 `Color`；`None` 落本块字色。
     /// 空 = 没有阴影。
     pub box_shadows: Arc<[ShadowLayer]>,
@@ -76,6 +78,29 @@ pub struct DecorSeed {
     /// 祖先 `overflow: hidden|clip` 给这一块的裁剪框（章内物理坐标）。
     /// `None` = 不在任何 overflow 祖先里；块自己的 `overflow` 不裁自己的边框与底色。
     pub clip: Option<crate::ClipRect>,
+}
+
+impl DecorSeed {
+    /// 这一块背景里的图片层（按 CSS 书写顺序）；渐变层不查图片索引。
+    pub fn pictures(&self) -> impl Iterator<Item = &DecorPicture> {
+        self.background_images
+            .iter()
+            .filter_map(|layer| layer.picture.as_ref())
+    }
+
+    /// 这一块有没有背景图（渐变不算）：整页画与整页底图的判据都问这一个问题。
+    pub fn has_pictures(&self) -> bool {
+        self.pictures().next().is_some()
+    }
+}
+
+/// 一块背景的一层：`url()` 图（带摆法）或两色标渐变。全是 CSS 侧的原始数。
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecorBackgroundImage {
+    /// 图片层的容器绝对路径、摆法；渐变层为 `None`。
+    pub picture: Option<DecorPicture>,
+    /// 渐变层；图片层为 `None`。解析期保证恰好两个色标。
+    pub gradient: Option<LinearGradient>,
 }
 
 /// 一块背景图的一层：哪张图 + 怎么摆。全是 CSS 侧的原始数，一个像素结果都不带。

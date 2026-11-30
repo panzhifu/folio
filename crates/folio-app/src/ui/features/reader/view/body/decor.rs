@@ -11,13 +11,13 @@ use super::images::painted_picture;
 use crate::ui::features::reader::model::image_atlas::ImageAtlas;
 use crate::ui::features::reader::view::scene::decor_pipeline::VisibleAudio;
 use crate::ui::features::reader::view::scene::{
-    BlockDecor, BlockOutline, BlockPicture, BlockShadow,
+    BlockDecor, BlockGradient, BlockOutline, BlockPicture, BlockShadow,
 };
 use folio_core::content::format::css::computed::BorderStyle;
 use gpui_kit::{
     AnyElement, App, Background, BoxShadow, Corners, Div, Entity, EntityId, Hsla, IntoElement,
-    ParentElement as _, PathBuilder, Pixels, Point, RenderImage, Styled, Window, div, img, point,
-    px, relative, svg,
+    ParentElement as _, PathBuilder, Pixels, Point, RenderImage, Styled, Window, div, img,
+    linear_color_stop, linear_gradient, point, px, relative, svg,
 };
 
 /// 把要盖在纸上的那一个多边形填进场景。顶点已经带在元素坐标里（与字形的 `run.x` /
@@ -122,17 +122,55 @@ pub(super) fn fill_rounded_quad(
         .into_any_element()
 }
 
+/// 一层两色标 `linear-gradient`：裁剪盒就是它的背景定位与绘制区域，圆角与底色同源。
+///
+/// 角度已是 gpui 口径（0 = 朝上，顺时针，与 CSS 的 `<angle>` 一致）；`background-origin`
+/// 的相位不作用于渐变（CSS 里渐变的尺寸基准就是定位盒），所以这里按裁剪盒铺满。
+fn gradient_child(decor: &BlockDecor, gradient: &BlockGradient) -> AnyElement {
+    let (bg_x, bg_top, bg_w, bg_h) = decor.background_rect;
+    let radius = if decor.background_rect == (decor.x, decor.top, decor.width, decor.height) {
+        decor.radius
+    } else {
+        [0.0; 4]
+    };
+    let [(from, from_at), (to, to_at)] = gradient.stops;
+    div()
+        .absolute()
+        .left(px(bg_x))
+        .top(px(bg_top))
+        .w(px(bg_w))
+        .h(px(bg_h))
+        .bg(linear_gradient(
+            gradient.angle_deg,
+            linear_color_stop(from, from_at),
+            linear_color_stop(to, to_at),
+        ))
+        .corner_radii(Corners {
+            top_left: px(radius[0]),
+            top_right: px(radius[1]),
+            bottom_right: px(radius[2]),
+            bottom_left: px(radius[3]),
+        })
+        .into_any_element()
+}
+
 /// 把作者写的阴影层折成 gpui 的 [`BoxShadow`]。
 ///
-/// CSS 的第四个数是 `spread`，引擎这一版只收到第三个数（模糊），所以 `spread` 恒为 0；
-/// 负模糊在 CSS 里非法，`blur` 已是解析期的既成数，这里只把非有限值挡掉。
+/// CSS 的第四个数是 `spread`，gpui 的同名字段语义一致（外阴影外扩、内阴影内缩），
+/// 原样带过去。负模糊在 CSS 里非法，`blur` 已是解析期的既成数，这里只把非有限值挡掉。
 fn box_shadows(layers: &[BlockShadow]) -> Vec<BoxShadow> {
     layers
         .iter()
-        .filter(|layer| layer.blur.is_finite() && layer.dx.is_finite() && layer.dy.is_finite())
+        .filter(|layer| {
+            layer.blur.is_finite()
+                && layer.spread.is_finite()
+                && layer.dx.is_finite()
+                && layer.dy.is_finite()
+        })
         .map(|layer| {
             let shadow = BoxShadow::new(px(layer.dx), px(layer.dy), layer.color)
-                .blur_radius(px(layer.blur.max(0.0)));
+                .blur_radius(px(layer.blur.max(0.0)))
+                .spread_radius(px(layer.spread));
             if layer.inset { shadow.inset() } else { shadow }
         })
         .collect()
@@ -389,10 +427,14 @@ pub(super) fn decoration_ready(
     view: EntityId,
     cx: &mut App,
 ) -> bool {
-    decor.pictures.iter().all(|picture| {
-        painted_picture(atlas, &picture.image, view, cx).is_some()
-            || atlas.read_with(cx, |atlas, _| atlas.failed(&picture.image.key))
-    })
+    decor
+        .background_images
+        .iter()
+        .filter_map(|layer| layer.picture.as_ref())
+        .all(|picture| {
+            painted_picture(atlas, &picture.image, view, cx).is_some()
+                || atlas.read_with(cx, |atlas, _| atlas.failed(&picture.image.key))
+        })
 }
 
 pub(super) fn decoration_child(
@@ -454,13 +496,21 @@ pub(super) fn decoration_child(
             bg_x, bg_top, bg_w, bg_h, background, radius,
         ));
     }
-    for picture in decor.pictures.iter().rev() {
-        // 问一次 `painted` 就是替这一格记一笔「这一帧在场」，帧末的回收按这个数放人 ——
-        // 与正文插图同一本账，扉页那张底图不会被单独饿掉。
-        let Some(rendered) = painted_picture(atlas, &picture.image, view, cx) else {
-            continue;
-        };
-        parts.push(background_child(&decor, picture, rendered));
+    // 背景层按 CSS 书写顺序逆序摆进 GPUI：先写的在屏幕上更靠上。`url()` 与渐变
+    // 共用一张表，谁先写谁在上 —— 分开两张表会把「渐变盖图」与「图盖渐变」画成同一张。
+    for layer in decor.background_images.iter().rev() {
+        if let Some(gradient) = &layer.gradient {
+            // 只有两色标能进 GPUI 的两个槽（解析期已挡掉更多），色标位置照传。
+            parts.push(gradient_child(&decor, gradient));
+        }
+        if let Some(picture) = &layer.picture {
+            // 问一次 `painted` 就是替这一格记一笔「这一帧在场」，帧末的回收按这个数放人 ——
+            // 与正文插图同一本账，扉页那张底图不会被单独饿掉。
+            let Some(rendered) = painted_picture(atlas, &picture.image, view, cx) else {
+                continue;
+            };
+            parts.push(background_child(&decor, picture, rendered));
+        }
     }
     let inset: Vec<BlockShadow> = decor
         .box_shadows
@@ -551,7 +601,7 @@ mod tests {
     use super::{BlockShadow, box_shadows};
     use gpui_kit::{hsla, px};
 
-    /// 阴影层原样进 gpui：顺序、偏移、模糊、`inset` 都对；非有限数挡掉，负模糊归 0。
+    /// 阴影层原样进 gpui：顺序、偏移、模糊、扩张、`inset` 都对；非有限数挡掉，负模糊归 0。
     #[test]
     fn box_shadows_keep_order_and_inset() {
         let out = box_shadows(&[
@@ -559,6 +609,7 @@ mod tests {
                 dx: 1.0,
                 dy: 2.0,
                 blur: 3.0,
+                spread: 4.0,
                 inset: false,
                 color: hsla(0.0, 0.0, 0.0, 0.5),
             },
@@ -566,6 +617,7 @@ mod tests {
                 dx: 0.0,
                 dy: 0.0,
                 blur: -1.0,
+                spread: -2.0,
                 inset: true,
                 color: hsla(0.0, 0.0, 0.0, 0.2),
             },
@@ -573,6 +625,7 @@ mod tests {
                 dx: f32::NAN,
                 dy: 0.0,
                 blur: 0.0,
+                spread: 0.0,
                 inset: false,
                 color: hsla(0.0, 0.0, 0.0, 0.1),
             },
@@ -580,8 +633,10 @@ mod tests {
         assert_eq!(out.len(), 2, "非有限偏移那一层不画");
         assert_eq!((out[0].offset.x, out[0].offset.y), (px(1.0), px(2.0)));
         assert_eq!(out[0].blur_radius, px(3.0));
+        assert_eq!(out[0].spread_radius, px(4.0));
         assert!(!out[0].inset);
         assert_eq!(out[1].blur_radius, px(0.0), "负模糊归 0");
+        assert_eq!(out[1].spread_radius, px(-2.0), "负扩张照传");
         assert!(out[1].inset);
     }
 }

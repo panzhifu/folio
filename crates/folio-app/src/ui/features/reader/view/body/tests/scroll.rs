@@ -902,7 +902,16 @@ fn every_plain_backdrop_spelling_is_recognised(cx: &mut TestAppContext) {
                 super::super::art::page_art_for_doc(1, doc, 384.0 / 853.0).is_some(),
                 doc.decor_seeds()
                     .iter()
-                    .map(|s| (s.x, s.y, s.width, s.height, s.pictures.len(), s.full_bleed))
+                    .map(|s| {
+                        (
+                            s.x,
+                            s.y,
+                            s.width,
+                            s.height,
+                            s.pictures().count(),
+                            s.full_bleed,
+                        )
+                    })
                     .collect::<Vec<_>>(),
                 doc.has_text(),
             )

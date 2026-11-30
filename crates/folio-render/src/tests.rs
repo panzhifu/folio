@@ -9,7 +9,7 @@ use crate::{
 };
 use folio_format::css::ImageScale;
 use folio_format::css::computed::{
-    BorderStyle, Clear, Color, ComputedStyle, Display, Float, Length, cascade,
+    BorderStyle, Clear, Color, ComputedStyle, Display, Float, Length, WhiteSpace, cascade,
 };
 use folio_format::css::{Origin, RuleSet};
 use folio_format::dom::{Dom, NodeId};
@@ -1600,6 +1600,38 @@ fn pre_keeps_inner_whitespace_and_hard_breaks() {
     assert_eq!(texts(&layout), vec!["一", "  二"]);
 }
 
+/// `pre-wrap` 保留连续空格和源码硬换行，但长段仍按 UAX #14 软折行；
+/// `nowrap` 合并空白且完全不软折行。两者都从行盒文本这一层断言。
+#[test]
+fn white_space_preserve_and_nowrap_control_soft_breaks() {
+    let (_, pre) = typeset(
+        "<p style=white-space:pre-wrap>一二三四五六七八九十</p>",
+        "",
+        80.0,
+    );
+    assert!(pre.lines.len() > 1, "pre-wrap 仍要软折行");
+    assert_eq!(pre.line_text(0), "一二三四五");
+    let (_, nowrap) = typeset(
+        "<p style=white-space:nowrap>一二三四五六七八九十</p>",
+        "",
+        80.0,
+    );
+    assert_eq!(nowrap.lines.len(), 1, "nowrap 不软折行，允许溢出");
+    assert_eq!(nowrap.line_text(0), "一二三四五六七八九十");
+}
+
+/// 保留档的空白逐字节进 width 表，锚点映射保持仿射；`pre` 的连续空格不能被吞。
+#[test]
+fn preserved_whitespace_keeps_exact_anchor_offsets() {
+    let (_, layout) = typeset("<p style=white-space:pre>甲  乙</p>", "", 200.0);
+    assert_eq!(layout.line_text(0), "甲  乙");
+    assert!(
+        (layout.lines[0].width - 2.5 * 16.0).abs() < 1.0,
+        "两个空格都要占宽，实际 {}",
+        layout.lines[0].width
+    );
+}
+
 #[test]
 fn empty_paragraph_produces_no_line_box() {
     let (_, layout) = typeset("<p></p><p>有</p>", "", 200.0);
@@ -1879,7 +1911,7 @@ fn a_fixed_background_on_a_mid_chapter_block_stays_in_the_flow() {
     );
     let seeds = laid.decor_seeds(&styles);
     assert!(
-        seeds.iter().any(|seed| !seed.pictures.is_empty()),
+        seeds.iter().any(|seed| seed.has_pictures()),
         "那块底图的种子该在表里（按块背景画）"
     );
     assert!(
@@ -3547,7 +3579,7 @@ fn one_paragraph_shares_one_style() {
         &[body],
         &dom,
         &styles,
-        false,
+        WhiteSpace::Normal,
         &NoImages,
         &Mono,
         Sizes {
@@ -3584,7 +3616,7 @@ fn the_width_table_covers_every_character() {
         &[body],
         &dom,
         &styles,
-        false,
+        WhiteSpace::Normal,
         &NoImages,
         &Mono,
         Sizes {
@@ -3616,7 +3648,7 @@ fn the_batch_width_matches_per_char_measurement() {
         &[body],
         &dom,
         &styles,
-        false,
+        WhiteSpace::Normal,
         &NoImages,
         &Mono,
         Sizes {
@@ -5406,6 +5438,30 @@ fn content_declaration_parses_literals_and_quotes() {
     );
     let c = styles.get(find_q("c")).unwrap();
     assert!(c.before.is_none(), "content:none 不建生成盒");
+}
+
+/// `inter-character` 要在**有空格的行上也强制摊字间**；`auto` 在有空格时只摊空格。
+/// 这一条把三档从「解析都有值、屏上同解」里分开。
+#[test]
+fn inter_character_justification_stretches_chars_even_when_spaces_exist() {
+    let html = format!("<p>{}</p>", "汉 ".repeat(20).trim());
+    let (_, auto) = typeset(&html, &justify_css(""), 170.0);
+    let (_, chars) = typeset(&html, &justify_css("text-justify: inter-character"), 170.0);
+    assert_eq!(chars.lines.len(), auto.lines.len(), "摊法不该改行数");
+    let line = auto
+        .lines
+        .iter()
+        .take(auto.lines.len().saturating_sub(1))
+        .find(|l| l.justify.is_some())
+        .expect("auto 该有可摊的行");
+    assert_eq!(line.justify.unwrap().mode, JustifyMode::Spaces);
+    let char_line = chars
+        .lines
+        .iter()
+        .take(chars.lines.len().saturating_sub(1))
+        .find(|l| l.justify.is_some())
+        .expect("inter-character 该有可摊的行");
+    assert_eq!(char_line.justify.unwrap().mode, JustifyMode::Chars);
 }
 
 mod audio;

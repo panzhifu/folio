@@ -31,7 +31,8 @@ mod bold;
 mod decorations;
 pub(in crate::ui::features::reader) mod marks;
 use decorations::{
-    decoration_y, paint_emphasis, paint_rule, paint_shadows, rendering_mode, transformed_origin,
+    decoration_y, overline_y, paint_emphasis, paint_rule, paint_shadows, rendering_mode,
+    transformed_origin,
 };
 pub(in crate::ui::features::reader) use marks::{Mark, WAVE_HEIGHT, paint_mark};
 
@@ -54,11 +55,13 @@ pub struct GlyphRun {
     /// 有了它，`x` / `baseline` 这两个纯量才知道自己落在哪根轴上 —— 对调与符号都只在
     /// `WritingMode::project` / `project_delta` 那一处写，界面不许各折一遍。
     pub flow: WritingMode,
-    /// `text-decoration` 的两条线。gpui 的 shaping 直接支持，所以这里只是把
-    /// CSS 算出来的布尔传到 `TextRun` 上；线宽 1px、颜色跟字，与桌面端 `.underline()`
-    /// 那条样式方法的默认值一致 —— 两端各定一个数的话，同一本书在两处会画得不一样。
+    /// `text-decoration` 的三条线。下划线与删除线由 gpui 的 shaping 直接支持；
+    /// 上划线没有对应的 shaping 字段，绘制层自己补一段横线。线宽 1px、颜色跟字，
+    /// 与桌面端 `.underline()` 那条样式方法的默认值一致 —— 两端各定一个数的话，
+    /// 同一本书在两处会画得不一样。
     pub underline: bool,
     pub line_through: bool,
+    pub overline: bool,
     /// 装饰线形状与颜色（`text-decoration-style` / `-color`）。颜色 `None` = 跟字色。
     pub decoration_style: DecorationStyle,
     pub decoration_color: Option<Hsla>,
@@ -126,6 +129,7 @@ impl GlyphRun {
             flow: WritingMode::HorizontalTb,
             underline: false,
             line_through: false,
+            overline: false,
             decoration_style: DecorationStyle::Solid,
             decoration_color: None,
             text_shadows: Arc::default(),
@@ -140,7 +144,7 @@ impl GlyphRun {
             justify_shift: 0.0,
             emphasis: EmphasisStyle::None,
             emphasis_color: None,
-            emphasis_position: EmphasisPosition::Over,
+            emphasis_position: EmphasisPosition::default(),
             font_smoothing: FontSmoothing::Auto,
             opacity: 1.0,
             transform: None,
@@ -208,9 +212,10 @@ impl GlyphRun {
     }
 
     /// 装饰线。两个布尔直接来自 `RunStyle`，不在这层做取舍。
-    pub fn decorate(mut self, underline: bool, line_through: bool) -> Self {
+    pub fn decorate(mut self, underline: bool, line_through: bool, overline: bool) -> Self {
         self.underline = underline;
         self.line_through = line_through;
+        self.overline = overline;
         self
     }
 
@@ -514,7 +519,10 @@ impl GlyphsElement {
     /// 绘制时逐字形 `overflow` mask 该用的那块矩形：把静止框按这一份的
     /// `clip_shift` 挪到纸面当前位置。测试钉这条式子（绘制场景 TestWindow 看不到），
     /// 生产路径里影子与字形都经它取 mask。
-    pub(in crate::ui::features::reader) fn shifted_clip(&self, clip: Bounds<Pixels>) -> Bounds<Pixels> {
+    pub(in crate::ui::features::reader) fn shifted_clip(
+        &self,
+        clip: Bounds<Pixels>,
+    ) -> Bounds<Pixels> {
         Bounds::new(clip.origin + self.clip_shift, clip.size)
     }
 
@@ -735,8 +743,11 @@ fn paint_run(
     //
     // 被折线裁到的这一张这一帧不画装饰线：字按逐点判据收了，线的起止却没有对应的收法
     // （它是一整条 run 一个矩形，而折线是斜的），伸到折线外面会比缺一根线更难看。
-    // 280ms 之内的事，且只影响带下划线/删除线的那些 run。
-    if (run.underline || run.line_through) && run.cut.is_none() && flow.is_vertical() {
+    // 280ms 之内的事，且只影响带装饰线的那些 run。
+    if (run.underline || run.line_through || run.overline)
+        && run.cut.is_none()
+        && flow.is_vertical()
+    {
         // 竖排：线是**竖**的，而 `paint_underline` / `paint_strikethrough` 只会画
         // `size(width, thickness)` 的横矩形（`gpui-pre/window.rs:4846-4892`），
         // 所以这里自己走 `paint_quad`。
@@ -745,6 +756,7 @@ fn paint_run(
         //
         // 竖排只画实线：波浪/点/虚线的切段依赖横排推进轴，这里不另立斜向几何。
         let (u, s) = decoration_y(px(0.0), px(run.box_height), shaped.ascent, shaped.descent);
+        let o = overline_y(px(0.0), px(run.box_height), shaped.ascent, shaped.descent);
         let width = shaped.width;
         let color = run
             .decoration_color
@@ -752,6 +764,7 @@ fn paint_run(
         for (on, depth) in [
             (run.underline, f32::from(u)),
             (run.line_through, f32::from(s)),
+            (run.overline, f32::from(o)),
         ] {
             if !on {
                 continue;
@@ -769,8 +782,14 @@ fn paint_run(
                 color,
             ));
         }
-    } else if (run.underline || run.line_through) && run.cut.is_none() {
+    } else if (run.underline || run.line_through || run.overline) && run.cut.is_none() {
         let (underline_y, strikethrough_y) = decoration_y(
+            baseline_y,
+            px(run.box_height),
+            shaped.ascent,
+            shaped.descent,
+        );
+        let overline_y = overline_y(
             baseline_y,
             px(run.box_height),
             shaped.ascent,
@@ -800,6 +819,16 @@ fn paint_run(
                 false,
             );
         }
+        if run.overline {
+            paint_rule(
+                window,
+                point(baseline_x, overline_y),
+                width,
+                color,
+                run.decoration_style,
+                false,
+            );
+        }
     }
     // 着重号：画完字之后逐字点/圈。
     if run.emphasis != EmphasisStyle::None && run.cut.is_none() {
@@ -821,6 +850,7 @@ mod tests {
     use super::{
         GlyphRun, GlyphsElement, decoration_y,
         marks::{WAVE_LENGTH, wave_half_waves},
+        overline_y,
     };
     use folio_core::content::format::css::computed::TextShadow;
     use gpui_kit::{Bounds, Font, FontWeight, Pixels, SharedString, point, px, size};
@@ -847,8 +877,8 @@ mod tests {
     #[test]
     fn a_capture_copy_keeps_its_masks_still() {
         let clip = Bounds::new(point(px(30.0), px(40.0)), size(px(120.0), px(18.0)));
-        let run = GlyphRun::new(SharedString::from("字"), Font::default(), 16.0)
-            .clipped_to(Some(clip));
+        let run =
+            GlyphRun::new(SharedString::from("字"), Font::default(), 16.0).clipped_to(Some(clip));
         let source = {
             let mut element = GlyphsElement::new().with_clip_shift((40.0, -8.0));
             element.extend([run]);
@@ -920,6 +950,24 @@ mod tests {
                 (f32::from(got) - f32::from(expected)).abs() < 0.01,
                 "盒高 {height} / ascent {ascent} / descent {descent}：{got:?} vs {expected:?}"
             );
+        }
+    }
+
+    /// 上划线落在盒顶与基线之间，字号涨缩时跟着走；与下划线相对各自那一端等距。
+    #[test]
+    fn the_overline_sits_inside_the_glyph_body() {
+        for (height, ascent, descent) in [(24.0, 16.0, 4.0), (40.0, 16.0, 4.0), (18.0, 12.0, 3.0)] {
+            let padding_top = (height - ascent - descent) / 2.0;
+            let top = px(100.0 - padding_top - ascent);
+            let over = overline_y(px(100.0), px(height), px(ascent), px(descent));
+            let (under, _) = decoration_y(px(100.0), px(height), px(ascent), px(descent));
+            assert!(over > top, "上划线不该跑到字形盒顶之外");
+            assert!(over < px(100.0), "上划线不该退到基线之下");
+            assert!(
+                ((f32::from(over) - f32::from(top)) - ascent * 0.382).abs() < 0.01,
+                "上划线应按 ascent 的对称系数走：over={over:?} top={top:?} ascent={ascent}"
+            );
+            assert!(under > over, "下划线仍该在上划线之下");
         }
     }
 

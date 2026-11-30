@@ -23,7 +23,9 @@ use crate::ui::foundation::images::ChapterImages;
 use crate::ui::foundation::style::{desaturate, desaturate_author, run_color, run_color_link};
 pub(in crate::ui::features::reader) use decor::full_page_picture;
 use decor::overscan_backdrop;
-pub use decor::{BlockDecor, BlockOutline, BlockPicture, BlockShadow};
+pub use decor::{
+    BlockBackgroundImage, BlockDecor, BlockGradient, BlockOutline, BlockPicture, BlockShadow,
+};
 use decor_pipeline::{VisibleAudio, place_decorations, screen_clip};
 use tiles::background_tiles;
 pub(in crate::ui::features::reader) use tiles::picture_fills_width;
@@ -256,7 +258,7 @@ impl Scene {
                             .color(run_color_link(unit.color, foreground, link, unit.link))
                             // 装饰线要这个 inline box 高定纵向落点（见 `paint::decoration_y`）。
                             .in_box(unit.box_height)
-                            .decorate(unit.underline, unit.line_through)
+                            .decorate(unit.underline, unit.line_through, unit.overline)
                             .decoration(
                                 unit.decoration_style,
                                 unit.decoration_color
@@ -377,6 +379,7 @@ impl Scene {
     fn desaturate(&mut self) {
         for run in &mut self.runs {
             run.color = desaturate(run.color);
+            run.decoration_color = run.decoration_color.map(desaturate);
             if run.text_shadows.iter().any(|shadow| shadow.color.is_some()) {
                 run.text_shadows = run
                     .text_shadows
@@ -400,6 +403,13 @@ impl Scene {
             }
             if let Some(outline) = &mut decor.outline {
                 outline.color = desaturate(outline.color);
+            }
+            for layer in &mut decor.background_images {
+                if let Some(gradient) = &mut layer.gradient {
+                    for (color, _) in &mut gradient.stops {
+                        *color = desaturate(*color);
+                    }
+                }
             }
         }
     }
@@ -450,7 +460,13 @@ pub(in crate::ui::features::reader) fn backdrop_decor(
         background: None,
         radius: [0.0; 4],
         border: [(0.0, hsla(0.0, 0.0, 0.0, 0.0), BorderStyle::None); 4],
-        pictures: out,
+        background_images: out
+            .into_iter()
+            .map(|picture| BlockBackgroundImage {
+                picture: Some(picture),
+                gradient: None,
+            })
+            .collect(),
         box_shadows: Vec::new(),
         outline: None,
         backdrop_blur: None,
@@ -472,7 +488,7 @@ mod tests {
     use crate::ui::features::reader::view::paint::GlyphRun;
     use crate::ui::foundation::images::ChapterImages;
     use folio_core::content::format::css::computed::TextShadow;
-    use folio_core::layout::DecorSeed;
+    use folio_core::layout::{DecorBackgroundImage, DecorSeed};
     use gpui_kit::{Font, Rgba, SharedString, hsla};
 
     use folio_core::content::format::css::computed::ShadowLayer;
@@ -543,17 +559,117 @@ mod tests {
                 (2.0, None, BorderStyle::Double),
                 (2.0, Some(Color(12, 34, 56, 255)), BorderStyle::Solid),
             ],
-            pictures: Vec::new(),
+            background_images: Vec::new(),
             backdrop_blur: None,
             box_shadows: Arc::from([ShadowLayer {
                 dx: 1.0,
                 dy: 2.0,
                 blur: 3.0,
+                spread: 4.0,
                 inset: false,
                 color: Some(Color(9, 8, 7, 255)),
             }]),
             outline: Some((1.0, None, BorderStyle::Solid, 2.0)),
         }
+    }
+
+    /// 渐变层随种子走到绘制表：角度/色标位置原样，作者色照主题口径折，
+    /// 缺省角度落 CSS 的 `to bottom`（gpui 口径 180）。
+    #[test]
+    fn a_gradient_seed_reaches_the_paint_table() {
+        use folio_core::content::format::css::computed::{GradientStop, LinearGradient};
+
+        let mut first = seed(40.0, 60.0);
+        first.background_images = vec![DecorBackgroundImage {
+            picture: None,
+            gradient: Some(LinearGradient {
+                angle_deg: Some(90.0),
+                stops: vec![
+                    GradientStop {
+                        color: Color(255, 0, 0, 255),
+                        position: Some(0.2),
+                    },
+                    GradientStop {
+                        color: Color(0, 0, 255, 255),
+                        position: None,
+                    },
+                ],
+            }),
+        }];
+        let (decor, _) = place_decorations(
+            &[first],
+            &[],
+            (0.0, 700.0),
+            100.0,
+            false,
+            0.0,
+            20.0,
+            60.0,
+            black(),
+            &images(),
+            None,
+            false,
+            &[],
+        );
+        assert_eq!(decor.len(), 1);
+        assert_eq!(decor[0].background_images.len(), 1);
+        let gradient = decor[0].background_images[0]
+            .gradient
+            .as_ref()
+            .expect("渐变没进绘制表");
+        assert_eq!(gradient.angle_deg, 90.0);
+        assert_eq!(
+            gradient.stops[0].0,
+            run_color(Some(Color(255, 0, 0, 255)), black())
+        );
+        assert_eq!(gradient.stops[0].1, 0.2);
+        assert_eq!(
+            gradient.stops[1].0,
+            run_color(Some(Color(0, 0, 255, 255)), black())
+        );
+        assert_eq!(gradient.stops[1].1, 1.0, "没写位置的末端补 1");
+
+        let mut second = seed(40.0, 60.0);
+        second.background_images = vec![DecorBackgroundImage {
+            picture: None,
+            gradient: Some(LinearGradient {
+                angle_deg: None,
+                stops: vec![
+                    GradientStop {
+                        color: Color(255, 255, 255, 255),
+                        position: None,
+                    },
+                    GradientStop {
+                        color: Color(0, 0, 0, 255),
+                        position: None,
+                    },
+                ],
+            }),
+        }];
+        let (decor, _) = place_decorations(
+            &[second],
+            &[],
+            (0.0, 700.0),
+            100.0,
+            false,
+            0.0,
+            20.0,
+            60.0,
+            black(),
+            &images(),
+            None,
+            false,
+            &[],
+        );
+        assert_eq!(
+            decor[0].background_images[0]
+                .gradient
+                .as_ref()
+                .expect("渐变没进绘制表")
+                .angle_deg,
+            180.0,
+            "缺省方向是 to bottom"
+        );
     }
 
     /// 几何按 `x` 与「origin_y / top 两个偏移」落位；色按主题前景落；
@@ -605,6 +721,7 @@ mod tests {
                 dx: 1.0,
                 dy: 2.0,
                 blur: 3.0,
+                spread: 4.0,
                 inset: false,
                 color: run_color(Some(Color(9, 8, 7, 255)), black()),
             }],
@@ -1108,11 +1225,12 @@ mod tests {
                 background: Some(colored),
                 radius: [0.0; 4],
                 border: [(2.0, colored, BorderStyle::Solid); 4],
-                pictures: Vec::new(),
+                background_images: Vec::new(),
                 box_shadows: vec![BlockShadow {
                     dx: 1.0,
                     dy: 2.0,
                     blur: 0.0,
+                    spread: 0.0,
                     inset: false,
                     color: colored,
                 }],
