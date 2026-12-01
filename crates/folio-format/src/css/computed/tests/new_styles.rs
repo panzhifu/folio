@@ -5,7 +5,7 @@
 use super::{author, style, tag};
 use crate::css::computed::{
     BackgroundAxis, BackgroundEdge, BorderStyle, ColumnFill, ColumnSpan, Cursor, FontKerning,
-    FontSmoothing, FontStretch, TextCombine, TextRendering,
+    FontSmoothing, FontStretch, Length, TextCombine, TextRendering,
 };
 
 /// `font-stretch` 九档关键字与百分比都按宽度档落字段；百分比按 CSS 边界就近折；
@@ -317,9 +317,78 @@ fn object_position_parses_like_background_position() {
     assert_eq!(img.object_position.y, BackgroundAxis::Fraction(0.75));
     assert_eq!(page.styled.ignored, 0);
 
+    let page = author(
+        "<img src='a.png'>",
+        "img { object-position: right 10px bottom 20px }",
+    );
+    let img = style(&page, tag(&page, "img"));
+    assert_eq!(
+        img.object_position.x,
+        BackgroundAxis::Edge(BackgroundEdge::End, Some(Length::Px(10.0)))
+    );
+    assert_eq!(
+        img.object_position.y,
+        BackgroundAxis::Edge(BackgroundEdge::End, Some(Length::Px(20.0)))
+    );
+    assert_eq!(page.styled.ignored, 0);
+
     let default = author("<img src='a.png'>", "");
     let img = style(&default, tag(&default, "img"));
     assert_eq!(img.object_position, crate::css::computed::BackgroundPosition::center());
+}
+
+/// 三值/四值 `background-position`：边缘关键字后的长度是这一边的内推量；
+/// 两值写法仍是先横后纵，`center` 不会吞掉后面的长度。
+#[test]
+fn background_position_accepts_edge_offsets() {
+    let parse = |css: &str| {
+        let page = author("<p>x</p>", css);
+        let layers = &style(&page, tag(&page, "p")).background_layers;
+        assert_eq!(layers.len(), 1, "{css} ignored={}", page.styled.ignored);
+        (layers[0].position, page.styled.ignored)
+    };
+    let edge = |axis| BackgroundAxis::Edge(axis, None);
+    let offset = |axis, px| BackgroundAxis::Edge(axis, Some(Length::Px(px)));
+
+    let (position, ignored) = parse("p { background-position: right 10px bottom 20px }");
+    assert_eq!(position.x, offset(BackgroundEdge::End, 10.0));
+    assert_eq!(position.y, offset(BackgroundEdge::End, 20.0));
+    assert_eq!(ignored, 0);
+
+    let (position, ignored) = parse("p { background-position: left 10px center }");
+    assert_eq!(position.x, offset(BackgroundEdge::Start, 10.0));
+    assert_eq!(position.y, edge(BackgroundEdge::Center));
+    assert_eq!(ignored, 0);
+
+    let (position, ignored) = parse("p { background-position: center top 10px }");
+    assert_eq!(position.x, edge(BackgroundEdge::Center));
+    assert_eq!(position.y, offset(BackgroundEdge::Start, 10.0));
+    assert_eq!(ignored, 0);
+
+    let (position, ignored) = parse("p { background-position: left top 10px }");
+    assert_eq!(position.x, edge(BackgroundEdge::Start));
+    assert_eq!(position.y, offset(BackgroundEdge::Start, 10.0));
+    assert_eq!(ignored, 0);
+
+    // 两值仍是「先横后纵」：`right 10px` 是横轴靠右、纵轴 10px。
+    let (position, ignored) = parse("p { background-position: right 10px }");
+    assert_eq!(position.x, edge(BackgroundEdge::End));
+    assert_eq!(position.y, BackgroundAxis::Length(Length::Px(10.0)));
+    assert_eq!(ignored, 0);
+
+    // 两个同轴锚点、`center` 后跟长度、或多余的长度都整条作废。
+    for css in [
+        "p { background-position: left 10px right 20px }",
+        "p { background-position: center 10px top }",
+        "p { background-position: left 10px 20px }",
+    ] {
+        let page = author("<p>x</p>", css);
+        assert_eq!(page.styled.ignored, 1, "{css}");
+        assert!(
+            style(&page, tag(&page, "p")).background_layers.is_empty(),
+            "{css}"
+        );
+    }
 }
 
 /// `font-variant-*` 三条长写折进 shaping 特性表；`normal` 回到初值，后写覆盖前写。
@@ -364,4 +433,70 @@ fn font_variant_longhands_fold_into_shaping_features() {
         features.iter().any(|(name, got)| name == "tnum" && *got == 1),
         "后写的长写覆盖前面的特性表：{features:?}"
     );
+}
+
+/// `font-variant` 简写：四族一起写、先按初值重置、同组冲突整条作废。
+#[test]
+fn font_variant_shorthand_covers_caps_ligatures_numeric_and_east_asian() {
+    let page = author(
+        "<p>x</p>",
+        "p { font-variant-numeric: oldstyle-nums; \
+             font-variant: small-caps tabular-nums no-common-ligatures jis78 full-width }",
+    );
+    let computed = style(&page, tag(&page, "p"));
+    assert!(computed.small_caps);
+    let features = computed.shaping_features();
+    fn has(features: &[(String, u32)], tag: &str, value: u32) -> bool {
+        features
+            .iter()
+            .any(|(name, got)| name == tag && *got == value)
+    }
+    assert!(has(&features, "tnum", 1), "{features:?}");
+    assert!(has(&features, "liga", 0), "{features:?}");
+    assert!(has(&features, "jp78", 1), "{features:?}");
+    assert!(has(&features, "fwid", 1), "{features:?}");
+    assert!(
+        has(&features, "onum", 0),
+        "简写先重置前一条长写：{features:?}"
+    );
+    assert_eq!(page.styled.ignored, 0);
+
+    // 子级 `normal` 把继承来的四族一起拉回初值。
+    let page = author(
+        "<p>x</p><i>x</i>",
+        "p { font-variant: small-caps tabular-nums } i { font-variant: normal }",
+    );
+    let italic = style(&page, tag(&page, "i"));
+    assert!(!italic.small_caps);
+    assert!(
+        italic
+            .shaping_features()
+            .iter()
+            .any(|(name, got)| name == "tnum" && *got == 0),
+        "子级 normal 关掉继承来的 tnum：{:?}",
+        italic.shaping_features()
+    );
+
+    // `none` 只关连字，其余族仍回初值。
+    let page = author("<p>x</p>", "p { font-variant: none }");
+    let features = style(&page, tag(&page, "p")).shaping_features();
+    assert!(has(&features, "liga", 0), "{features:?}");
+    assert!(has(&features, "calt", 0), "{features:?}");
+    assert!(has(&features, "tnum", 0), "{features:?}");
+
+    // `all-small-caps` 与 `small-caps` 共用同一档近似；`petite-caps` 尚未兑现。
+    let page = author("<p>x</p>", "p { font-variant: all-small-caps }");
+    assert!(style(&page, tag(&page, "p")).small_caps);
+    assert_eq!(page.styled.ignored, 0);
+    let page = author("<p>x</p>", "p { font-variant: petite-caps }");
+    assert_eq!(page.styled.ignored, 1);
+
+    // 同族同组写两个、或用了排版层兑现不了的 caps 档，都整条作废。
+    let bad = author(
+        "<p>x</p>",
+        "p { font-variant: common-ligatures no-common-ligatures }",
+    );
+    assert_eq!(bad.styled.ignored, 1);
+    let bad = author("<p>x</p>", "p { font-variant: all-petite-caps }");
+    assert_eq!(bad.styled.ignored, 1);
 }

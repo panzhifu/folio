@@ -90,7 +90,7 @@ pub enum BackgroundSize {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BackgroundAxis {
     /// 关键字档（`left`/`top` = Start，`center` = Center，`right`/`bottom` = End），
-    /// 后面那条偏移是 `right 10px` 那种写法：从这一边再往里推。
+    /// 后面那条偏移是 `right 10px bottom` 那种写法：从这一边再往里推。
     Edge(BackgroundEdge, Option<Length>),
     /// 一条长度（px / em / rem），从起始边量。
     Length(Length),

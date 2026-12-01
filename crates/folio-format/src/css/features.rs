@@ -9,6 +9,64 @@ use super::computed::{
 };
 use super::value::edge_px;
 
+/// 三族字体变体的初值；简写与长写的 `normal` 都回到这一组。
+const NUMERIC_INITIAL: &[(&str, u32)] = &[
+    ("lnum", 0),
+    ("onum", 0),
+    ("pnum", 0),
+    ("tnum", 0),
+    ("frac", 0),
+    ("afrc", 0),
+    ("ordn", 0),
+    ("zero", 0),
+];
+const LIGATURES_INITIAL: &[(&str, u32)] = &[("liga", 1), ("calt", 1), ("dlig", 0), ("hlig", 0)];
+const EAST_ASIAN_INITIAL: &[(&str, u32)] = &[
+    ("jp78", 0),
+    ("jp83", 0),
+    ("jp90", 0),
+    ("jp04", 0),
+    ("smpl", 0),
+    ("trad", 0),
+    ("fwid", 0),
+    ("pwid", 0),
+    ("ruby", 0),
+];
+
+/// 简写里每个关键字所属的族与互斥组；同族同组写两个关键字即整条作废。
+///
+/// 族编号 0=caps、1=ligatures、2=numeric、3=east-asian。只列这里的关键字；
+/// 排版层还兑现不了的 caps 档（`petite-caps` 等）交给整条作废。
+const SHORTHAND_TOKENS: &[(&str, u8, u8)] = &[
+    ("small-caps", 0, 0),
+    ("all-small-caps", 0, 0),
+    ("common-ligatures", 1, 0),
+    ("no-common-ligatures", 1, 0),
+    ("discretionary-ligatures", 1, 1),
+    ("no-discretionary-ligatures", 1, 1),
+    ("historical-ligatures", 1, 2),
+    ("no-historical-ligatures", 1, 2),
+    ("contextual", 1, 3),
+    ("no-contextual", 1, 3),
+    ("lining-nums", 2, 0),
+    ("oldstyle-nums", 2, 0),
+    ("proportional-nums", 2, 1),
+    ("tabular-nums", 2, 1),
+    ("diagonal-fractions", 2, 2),
+    ("stacked-fractions", 2, 2),
+    ("ordinal", 2, 3),
+    ("slashed-zero", 2, 4),
+    ("jis78", 3, 0),
+    ("jis83", 3, 0),
+    ("jis90", 3, 0),
+    ("jis04", 3, 0),
+    ("simplified", 3, 0),
+    ("traditional", 3, 0),
+    ("full-width", 3, 1),
+    ("proportional-width", 3, 1),
+    ("ruby", 3, 2),
+];
+
 /// 把「解析出来的一档」写进字段；`None` = 这条声明不认识。
 ///
 /// 六个开关的写法都是同一句，抽出来是为了让 `apply.rs` 的 match 各占一行。
@@ -104,6 +162,78 @@ fn merge_features(
     true
 }
 
+/// `font-variant` 简写：按初值重置四族后，把这次列出的关键字并进特性表。
+///
+/// `normal` 单独出现表示四族全回初值；`none` 单独出现只关连字。其余关键字按
+/// [`SHORTHAND_TOKENS`] 分族分组，同族同组写两个（如 `common-ligatures
+/// no-common-ligatures`）整条作废；不认识的 caps 档也整条作废，不做部分生效。
+pub(super) fn apply_font_variant(style: &mut ComputedStyle, value: &str) -> bool {
+    let mut tokens = value
+        .split_whitespace()
+        .map(|token| token.to_ascii_lowercase());
+    let Some(first) = tokens.next() else {
+        return false;
+    };
+    let rest: Vec<String> = tokens.collect();
+    if rest.is_empty() && (first == "normal" || first == "none") {
+        let mut features = variant_initial();
+        if first == "none" {
+            features.extend(parse_font_variant_ligatures("none").expect("none 一定有初值"));
+        }
+        style.small_caps = false;
+        merge_features(&mut style.font_features, Some(features));
+        return true;
+    }
+
+    let mut seen = [0u8; 4];
+    let mut small_caps = false;
+    let mut features = variant_initial();
+    for token in std::iter::once(first).chain(rest) {
+        let Some((family, group)) = SHORTHAND_TOKENS
+            .iter()
+            .find(|(name, _, _)| *name == token)
+            .map(|(_, family, group)| (*family, *group))
+        else {
+            return false;
+        };
+        let bit = 1u8 << group;
+        if seen[family as usize] & bit != 0 {
+            return false;
+        }
+        seen[family as usize] |= bit;
+        let parsed = match family {
+            0 => {
+                small_caps = true;
+                continue;
+            }
+            1 => parse_font_variant_ligatures(&token),
+            2 => parse_font_variant_numeric(&token),
+            3 => parse_font_variant_east_asian(&token),
+            _ => unreachable!("族编号只来自 SHORTHAND_TOKENS"),
+        };
+        match parsed {
+            Some(list) => features.extend(list),
+            None => return false,
+        }
+    }
+    style.small_caps = small_caps;
+    merge_features(&mut style.font_features, Some(features));
+    true
+}
+
+/// 四族初值拼成一条特性表：简写先铺它，再由这次写到的关键字覆盖。
+fn variant_initial() -> Vec<(String, u32)> {
+    let mut out = Vec::new();
+    for group in [NUMERIC_INITIAL, LIGATURES_INITIAL, EAST_ASIAN_INITIAL] {
+        out.extend(
+            group
+                .iter()
+                .map(|(tag, value)| ((*tag).to_string(), *value)),
+        );
+    }
+    out
+}
+
 /// 一条 `font-variant-*` 长写：空格分隔的关键字各映射成一组 OpenType 标签。
 ///
 /// `normal` 只能单独出现，表示这一族全部回到初值；`normal_values` 就是那一组初值。
@@ -138,16 +268,6 @@ fn variant_tags(
 
 /// `font-variant-numeric`：`lnum/onum`、`pnum/tnum`、`frac/afrc` 各成一对，后者写时关前者。
 fn parse_font_variant_numeric(value: &str) -> Option<Vec<(String, u32)>> {
-    const NORMAL: &[(&str, u32)] = &[
-        ("lnum", 0),
-        ("onum", 0),
-        ("pnum", 0),
-        ("tnum", 0),
-        ("frac", 0),
-        ("afrc", 0),
-        ("ordn", 0),
-        ("zero", 0),
-    ];
     const TABLE: &[(&str, &[(&str, u32)])] = &[
         ("lining-nums", &[("lnum", 1), ("onum", 0)]),
         ("oldstyle-nums", &[("onum", 1), ("lnum", 0)]),
@@ -158,12 +278,11 @@ fn parse_font_variant_numeric(value: &str) -> Option<Vec<(String, u32)>> {
         ("ordinal", &[("ordn", 1)]),
         ("slashed-zero", &[("zero", 1)]),
     ];
-    variant_tags(value, NORMAL, TABLE)
+    variant_tags(value, NUMERIC_INITIAL, TABLE)
 }
 
 /// `font-variant-ligatures`：`normal` 回到 liga/calt 开、dlig/hlig 关；`none` 全关。
 fn parse_font_variant_ligatures(value: &str) -> Option<Vec<(String, u32)>> {
-    const NORMAL: &[(&str, u32)] = &[("liga", 1), ("calt", 1), ("dlig", 0), ("hlig", 0)];
     const TABLE: &[(&str, &[(&str, u32)])] = &[
         ("common-ligatures", &[("liga", 1)]),
         ("no-common-ligatures", &[("liga", 0)]),
@@ -182,22 +301,11 @@ fn parse_font_variant_ligatures(value: &str) -> Option<Vec<(String, u32)>> {
                 .collect(),
         );
     }
-    variant_tags(value, NORMAL, TABLE)
+    variant_tags(value, LIGATURES_INITIAL, TABLE)
 }
 
 /// `font-variant-east-asian`：字形变体六选一，`full-width` / `proportional-width` / `ruby` 另计。
 fn parse_font_variant_east_asian(value: &str) -> Option<Vec<(String, u32)>> {
-    const NORMAL: &[(&str, u32)] = &[
-        ("jp78", 0),
-        ("jp83", 0),
-        ("jp90", 0),
-        ("jp04", 0),
-        ("smpl", 0),
-        ("trad", 0),
-        ("fwid", 0),
-        ("pwid", 0),
-        ("ruby", 0),
-    ];
     const TABLE: &[(&str, &[(&str, u32)])] = &[
         (
             "jis78",
@@ -269,7 +377,7 @@ fn parse_font_variant_east_asian(value: &str) -> Option<Vec<(String, u32)>> {
         ("proportional-width", &[("pwid", 1), ("fwid", 0)]),
         ("ruby", &[("ruby", 1)]),
     ];
-    variant_tags(value, NORMAL, TABLE)
+    variant_tags(value, EAST_ASIAN_INITIAL, TABLE)
 }
 
 /// `font-stretch`：关键字按档收，百分比按 CSS 的关键字边界就近折档。

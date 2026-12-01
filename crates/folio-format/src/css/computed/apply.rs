@@ -1257,15 +1257,15 @@ pub(super) fn apply(
             _ => false,
         },
         // 这两个属性**本来就按初值在做**（`list-style-image: none` 无图源、
-        // `list-style-position: outside` 标记挂在流动外），所以初值判接住、其余判不认识
-        // ——判据是「效果等于默认行为才算接住」。`font-variant` 只收 `normal`（初值）与
-        // `small-caps`（排版层大写 + 0.8 字号），其余判不认识，同一条规矩。
-        "font-variant" | "font-variant-caps" => match value.to_ascii_lowercase().as_str() {
+        // `list-style-position: outside` 标记挂在流动外）：效果等于默认行为才判接住。
+        "font-variant" => features::apply_font_variant(style, value),
+        // 长写只收 `normal` 与两档小大写；近似同排版层（大写 + 0.8 字号）。
+        "font-variant-caps" => match value.to_ascii_lowercase().as_str() {
             "normal" => {
                 style.small_caps = false;
                 true
             }
-            "small-caps" => {
+            "small-caps" | "all-small-caps" => {
                 style.small_caps = true;
                 true
             }

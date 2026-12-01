@@ -994,15 +994,15 @@ fn opentype_font_properties_are_applied_not_unknown() {
         DeclStatus::Applied
     );
     assert_eq!(status("font-kerning", "眨眼"), DeclStatus::Unparsed);
-    // `font-variant` / `font-variant-caps`：2026-10-29 只收初值，2026-11-04 起也收
-    // `small-caps`（排版层把小写换成大写、字号乘 0.8）。其余值仍判不认识。
-    assert_eq!(status("font-variant", "normal"), DeclStatus::Applied);
-    assert_eq!(status("font-variant-caps", "normal"), DeclStatus::Applied);
-    assert_eq!(status("font-variant", "small-caps"), DeclStatus::Applied);
-    assert_eq!(
-        status("font-variant-caps", "small-caps"),
-        DeclStatus::Applied
-    );
+    // `font-variant` 简写与 caps 长写都收 `small-caps` / `all-small-caps`，
+    // 落到排版层「大写 + 0.8 字号」的近似；petite 等其余 caps 档仍判不认识。
+    // 两条属性共用一个循环，避免同一组期望写两遍。
+    for property in ["font-variant", "font-variant-caps"] {
+        assert_eq!(status(property, "normal"), DeclStatus::Applied);
+        assert_eq!(status(property, "small-caps"), DeclStatus::Applied);
+        assert_eq!(status(property, "all-small-caps"), DeclStatus::Applied);
+        assert_eq!(status(property, "petite-caps"), DeclStatus::Unparsed);
+    }
     assert_eq!(status("font-variant", "全角"), DeclStatus::Unparsed);
     // OEB 1.x 的栏数：`1` 就是不分栏（我们的行为），其余值要作者多栏。
     assert_eq!(status("oeb-column-number", "1"), DeclStatus::Applied);
@@ -1617,22 +1617,21 @@ fn a_gradient_background_is_applied_and_three_stops_are_not() {
     assert_eq!(page.styled.ignored, 1, "三色标不该被偷偷截成两色");
     assert!(style(&page, class(&page, "t")).background_layers.is_empty());
 
-    // 四值边缘语法同样判不认识（见 `parse_background_position` 那条注释）。图那一层
-    // 还在：作废的只有 `background-position` 那条声明，一条失败不许牵连另一条。
+    // 四值边缘语法：两轴各一个边缘锚点加内推偏移，和图层一起进样式。
     let page = author(
         "<p class=t>正文</p>",
         ".t { background-image: url(a.png); background-position: left 10px top 20px }",
     );
-    assert_eq!(page.styled.ignored, 1);
+    assert_eq!(page.styled.ignored, 0);
     let layer = &style(&page, class(&page, "t")).background_layers[0];
     assert_eq!(layer.image.as_deref(), Some("a.png"));
     assert_eq!(
         layer.position,
         BackgroundPosition {
-            x: BackgroundAxis::Edge(BackgroundEdge::Start, None),
-            y: BackgroundAxis::Edge(BackgroundEdge::Start, None),
+            x: BackgroundAxis::Edge(BackgroundEdge::Start, Some(Length::Px(10.0))),
+            y: BackgroundAxis::Edge(BackgroundEdge::Start, Some(Length::Px(20.0))),
         },
-        "位置那条没接住，就该留在初值（CSS 初值是 `0% 0%` = 左上）"
+        "left 10px top 20px：横轴从左边内推 10px、纵轴从上边内推 20px"
     );
 }
 

@@ -57,8 +57,9 @@ pub(crate) const KNOWN_UNIMPLEMENTED: &[&str] = &[
     // 这四条以前**不在这份名单里**，于是被算成「不认识」，`examples/css-gap` 的表就会说
     // 「这些属性我们听都没听过」—— 事实是认得，但要的是 gpui 的 `FontFeatures` 通道
     // （见开发方案 §3.2），那是接字体文件那一层的事，不是层叠期能折出来的数。
-    // `font-variant` 与 `font-variant-caps` 2026-10-29 移了出去：它们的**初值** `normal`
-    // 就是我们做的事，于是改成只收初值（见 `apply` 里那一条臂）。
+    // `font-variant` 与 `font-variant-caps` 2026-10-29 移了出去。简写现在按初值重置
+    // 四族后接受 caps/连字/数字/东亚关键字；caps 收 `small-caps` 与 `all-small-caps`，
+    // petite 等其余档仍不支持。
     // `font-kerning` / `font-feature-settings` / `text-rendering` 2026-11-25 移了出去：
     // 它们折成 OpenType 特性表进 `FontKey`，量宽与绘制共用同一份。
     // 2026-11-25 移出：`font-stretch` 关键字/百分比折字面宽度档，进 `FontKey` 度量键；

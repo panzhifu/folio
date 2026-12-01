@@ -107,3 +107,17 @@ fn resolve_length(length: Length, basis: f32) -> Option<f32> {
         Length::Auto => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BackgroundAxis, BackgroundEdge, Length, position_offset};
+
+    /// 边缘语法里的内推量：从起始边量是 `push`，从结束边量是 `free - push`。
+    #[test]
+    fn edge_offsets_push_the_box_away_from_the_named_side() {
+        let end = BackgroundAxis::Edge(BackgroundEdge::End, Some(Length::Px(10.0)));
+        assert_eq!(position_offset(100.0, &end), 90.0);
+        let start = BackgroundAxis::Edge(BackgroundEdge::Start, Some(Length::Px(20.0)));
+        assert_eq!(position_offset(100.0, &start), 20.0);
+    }
+}

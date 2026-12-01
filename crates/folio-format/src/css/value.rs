@@ -14,10 +14,12 @@
 //! - `pt` 按 96/72 折算，裸数字按 `px`。
 
 use super::computed::{
-    BackgroundAxis, BackgroundEdge, BackgroundPosition, BackgroundRepeat, BackgroundSize,
-    BackgroundTile, BorderStyle, BreakWhen, Clear, Color, Float, Length, ListStyle, TextShadow,
-    TextStroke, WritingMode,
+    BackgroundRepeat, BackgroundSize, BackgroundTile, BorderStyle, BreakWhen, Clear, Color, Float,
+    Length, ListStyle, TextShadow, TextStroke, WritingMode,
 };
+
+mod position;
+pub(super) use position::parse_background_position;
 
 /// `list-style-type` 的关键字表。认不出的关键字返回 `None`（计进 ignored），
 /// **不降级成 `disc`** —— 把作者要的 `hebrew` 画成一个黑点，比承认没做更难被发现。
@@ -1039,106 +1041,6 @@ fn size_axis(token: &str) -> Option<Length> {
         // 只出现在 `background-size: 100%`，视口单位一次也没见过）。
         "em" | "rem" | "vw" | "vh" => return None,
         _ => Length::Px(n),
-    })
-}
-
-/// 位置一轴上的长度或百分比。
-fn position_axis(token: &str) -> Option<BackgroundAxis> {
-    if let Some(percent) = token.strip_suffix('%') {
-        let n: f32 = percent.trim().parse().ok()?;
-        return Some(BackgroundAxis::Fraction(n / 100.0));
-    }
-    let length = size_axis(token)?;
-    Some(BackgroundAxis::Length(length))
-}
-
-/// `background-position`：一到两个值（先横后纵），关键字、长度、百分比可以混着写。
-///
-/// **四值边缘语法（`left 10px top 20px`）这一版不接**，整条判不认识：那一族要的是
-/// 「两边各给一个边缘锚点再往里推」的状态机，而哈利波特那 23 处写到的只有
-/// `center`、`center 60%`、`center 80%`、`bottom right`、`90% 14%` 这五档，
-/// 两值那一档已经盖住全部 —— 为四值再写一套状态机，风险是把现在这些写法判错。
-pub(super) fn parse_background_position(value: &str) -> Option<BackgroundPosition> {
-    let parts = split_value_tokens(&value.to_ascii_lowercase());
-    if parts.is_empty() || parts.len() > 3 {
-        return None;
-    }
-    let center = || BackgroundAxis::Edge(BackgroundEdge::Center, None);
-    // 「横轴关键字 + 一条偏移」的写法（`center 20px`、`center 80%`）：两个 token 一起说
-    // **一根横轴**，纵轴取 `center`。偏移是从这个关键字那一边往里推，不是从起始边量。
-    if parts.len() == 2
-        && let Some((edge, PositionAxis::Horizontal)) = position_keyword(&parts[0])
-        && let Some(offset) = size_axis(&parts[1])
-    {
-        return Some(BackgroundPosition {
-            x: BackgroundAxis::Edge(edge, Some(offset)),
-            y: center(),
-        });
-    }
-    let mut x: Option<BackgroundAxis> = None;
-    let mut y: Option<BackgroundAxis> = None;
-    for token in &parts {
-        // 逐个归位。规则就三条：`left`/`right` 只说横轴，`top`/`bottom` 只说纵轴，
-        // 剩下的（数字与 `center`）先填横轴、横轴有了就填纵轴 —— 所以 `0 0` 是合法的
-        // 「横 0、纵 0」，而 `left right` 因为横轴被占了两次而判非法。
-        let axis = match position_keyword(token) {
-            Some((edge, PositionAxis::Horizontal)) => {
-                if x.is_some() {
-                    return None;
-                }
-                x = Some(BackgroundAxis::Edge(edge, None));
-                continue;
-            }
-            Some((edge, PositionAxis::Vertical)) => {
-                if y.is_some() {
-                    return None;
-                }
-                y = Some(BackgroundAxis::Edge(edge, None));
-                continue;
-            }
-            Some((edge, PositionAxis::Either)) => {
-                if x.is_none() {
-                    x = Some(BackgroundAxis::Edge(edge, None));
-                } else if y.is_none() {
-                    y = Some(BackgroundAxis::Edge(edge, None));
-                } else {
-                    return None;
-                }
-                continue;
-            }
-            None => position_axis(token)?,
-        };
-        if x.is_none() {
-            x = Some(axis);
-        } else if y.is_none() {
-            y = Some(axis);
-        } else {
-            return None;
-        }
-    }
-    // 只给了横轴时纵轴取 `center`（CSS 明文），只写了 `top`/`bottom` 时横轴取 `center`。
-    Some(BackgroundPosition {
-        x: x.unwrap_or_else(center),
-        y: y.unwrap_or_else(center),
-    })
-}
-
-/// 一个位置关键字能说哪根轴。`center` 两根都能说，所以单独一档。
-enum PositionAxis {
-    Horizontal,
-    Vertical,
-    Either,
-}
-
-/// 一个位置关键字落在哪一边、说的是哪根轴。
-fn position_keyword(token: &str) -> Option<(BackgroundEdge, PositionAxis)> {
-    Some(match token {
-        "left" => (BackgroundEdge::Start, PositionAxis::Horizontal),
-        "right" => (BackgroundEdge::End, PositionAxis::Horizontal),
-        "top" => (BackgroundEdge::Start, PositionAxis::Vertical),
-        "bottom" => (BackgroundEdge::End, PositionAxis::Vertical),
-        "center" => (BackgroundEdge::Center, PositionAxis::Either),
-        _ => return None,
     })
 }
 
