@@ -50,6 +50,8 @@ pub struct BlockDecor {
     /// 祖先 `overflow: hidden|clip` 的裁剪框（屏幕坐标），`None` = 不裁。
     /// 装饰按块画，不能逐字形裁；绘制侧给这一块套一层矩形裁剪。
     pub clip: Option<Bounds<Pixels>>,
+    /// 祖先与本块 `opacity` 的乘积：底色、边框、阴影、轮廓与背景图都按它降 alpha。
+    pub opacity: f32,
 }
 
 /// 一块盒子的阴影：偏移、模糊、扩张、内阴影与最终颜色。

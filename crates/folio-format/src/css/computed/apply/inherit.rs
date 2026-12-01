@@ -103,6 +103,8 @@ pub(crate) fn inherit_from(parent: &ComputedStyle) -> ComputedStyle {
         // 而线还是子元素那份样式画的，不带上这两格就会把波浪线画成实线、红线变字色。
         decoration_style: parent.decoration_style,
         decoration_color: parent.decoration_color,
+        decoration_thickness: parent.decoration_thickness,
+        decoration_underline_offset: parent.decoration_underline_offset,
         // `vertical-align` **不**继承（CSS 规定），所以 `baseline_shift` 不在这里出现：
         // 上标只该抬高它自己那一小段，而不是让整段正文跟着上浮。
         // orphans / widows 在 CSS 里是**可继承**的（分片属性里只有这两个继承），

@@ -233,6 +233,32 @@ fn flex_in_vertical_writing_mode_transposes_to_columns() {
     assert!(boxes[1].1 > boxes[0].1, "竖排下两项沿竖直主轴排开");
 }
 
+/// 合成目录行：标题 `flex: 1` 吃掉中间空档，点线与页码保持原宽并贴右缘。
+#[test]
+fn toc_row_stretches_the_title_and_pins_the_page_number() {
+    let html = "<div class='toc'><span class='t'>第一章</span><span class='d'>……</span>\
+                <span class='p'>12</span></div>";
+    let css = ".toc { display: flex } .t { flex: 1 } .d { flex: none } .p { flex: none }";
+    let (dom, laid) = typeset(html, css, 200.0);
+    let boxes = flex_boxes(&dom, &laid, "span");
+    assert_eq!(boxes.len(), 3, "目录行三项：{boxes:?}");
+    // 点线与页码保持固有宽，标题吃满余下的空档。
+    let rest = boxes[1].2 + boxes[2].2;
+    assert!(
+        (boxes[0].2 - (200.0 - rest)).abs() < 1.0,
+        "标题应吃满余下的 {}：{boxes:?}",
+        200.0 - rest
+    );
+    assert!(
+        (boxes[2].0 + boxes[2].2 - 200.0).abs() < 1.0,
+        "页码贴右缘：{boxes:?}"
+    );
+    assert!(
+        boxes[1].0 > boxes[0].0 && boxes[2].0 > boxes[1].0,
+        "三项按主轴依次排开：{boxes:?}"
+    );
+}
+
 #[test]
 fn flex_light_layout_agrees_with_full_on_height() {
     use folio_format::css::computed::{ComputedStyle, cascade};

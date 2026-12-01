@@ -61,6 +61,34 @@ fn text_top_and_bottom_are_recorded_for_the_layout_to_resolve() {
     assert_eq!(superseded.styled.ignored, 0);
 }
 
+/// `vertical-align: top / middle / bottom` 也按行内档记下来。
+///
+/// 层叠只记关键字，`top/bottom/middle` 同时保留表格格的 `cell_valign`；
+/// 行盒那一档在 `layout::wrap` 折成位移，不能在这里假装是基线偏移。
+#[test]
+fn line_box_alignments_are_recorded_for_the_layout_to_resolve() {
+    for (value, expected, cell) in [
+        ("top", InlineVAlign::Top, crate::css::computed::CellVAlign::Top),
+        (
+            "middle",
+            InlineVAlign::Middle,
+            crate::css::computed::CellVAlign::Middle,
+        ),
+        (
+            "bottom",
+            InlineVAlign::Bottom,
+            crate::css::computed::CellVAlign::Bottom,
+        ),
+    ] {
+        let page = author("<p><img></p>", &format!("img {{ vertical-align: {value} }}"));
+        let style = style(&page, tag(&page, "img"));
+        assert_eq!(style.inline_valign, expected, "{value} 要进排版层");
+        assert_eq!(style.cell_valign, cell, "{value} 也管表格格");
+        assert_eq!(style.baseline_shift, 0.0, "{value} 不是基线位移");
+        assert_eq!(page.styled.ignored, 0, "{value} 是认得的取值");
+    }
+}
+
 /// `-webkit-` / `-epub-` 前缀的 `writing-mode` 与无前缀那条同义。
 ///
 /// 后果不是排版细节：认不出前缀，整本竖排书会横着排 —— 本机那份日文样本

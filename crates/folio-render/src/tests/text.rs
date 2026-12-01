@@ -1,6 +1,9 @@
 //! `text-transform` 与 `content: attr()` 的收集层用例。
 
-use super::typeset;
+use super::{justify_css, typeset};
+use crate::JustifyMode;
+use crate::LineFragment;
+use folio_format::css::computed::{Color, EmphasisPosition, EmphasisStyle};
 
 /// `uppercase` / `lowercase` 在字节与字符数都不变时生效。
 #[test]
@@ -185,4 +188,114 @@ fn text_combine_groups_three_and_four_digits() {
         vec![40.0, 0.0, 0.0, 0.0, 10.0, 10.0],
         "四位一组按最大字宽撑格，余两位不成组"
     );
+}
+
+/// `-webkit-text-stroke` 与 `text-emphasis` 从作者 CSS 一路进到行内 run，
+/// 且只改墨迹：断行、行宽、行高、基线都不许动（两者都不参与 shaping）。
+#[test]
+fn stroke_and_emphasis_reach_the_run_without_changing_geometry() {
+    let html = "<p>前<em class=m>标</em>后</p>";
+    let (_, plain) = typeset(html, "", 200.0);
+    let (_, marked) = typeset(
+        html,
+        ".m { -webkit-text-stroke: 2px #123456; text-emphasis: filled dot #f00 }",
+        200.0,
+    );
+    let run = marked.lines[0]
+        .fragments
+        .iter()
+        .find_map(|f| match f {
+            LineFragment::Text(run) if run.style.text_stroke.is_some() => Some(run),
+            LineFragment::Text(_) | LineFragment::Image(_) | LineFragment::Marker(_) => None,
+        })
+        .expect("强调那一段该在行内");
+    let stroke = run.style.text_stroke.expect("描边该随样式到 run");
+    assert_eq!(stroke.width, 2.0);
+    assert_eq!(stroke.color, Some(Color(0x12, 0x34, 0x56, 0xff)));
+    assert_eq!(run.style.emphasis, EmphasisStyle::FilledDot);
+    assert_eq!(run.style.emphasis_color, Some(Color(0xff, 0, 0, 0xff)));
+    assert_eq!(
+        run.style.emphasis_position,
+        EmphasisPosition::OverRight,
+        "单值 `over` 的次轴默认 `right`"
+    );
+    assert_eq!(marked.lines.len(), plain.lines.len(), "墨迹装饰不改断行");
+    assert_eq!(marked.lines[0].width, plain.lines[0].width);
+    assert_eq!(marked.lines[0].height, plain.lines[0].height);
+    assert_eq!(marked.lines[0].baseline, plain.lines[0].baseline);
+}
+
+/// `text-decoration: overline` 与下划线/删除线走同一条传播链：只到 run，不改几何。
+#[test]
+fn overline_reaches_the_run_without_changing_geometry() {
+    let html = "<p>正文<em class=o>上划</em></p>";
+    let (_, plain) = typeset(html, "", 200.0);
+    let (_, marked) = typeset(html, ".o { text-decoration: overline }", 200.0);
+    let run = marked.lines[0]
+        .fragments
+        .iter()
+        .find_map(|f| match f {
+            LineFragment::Text(run) if run.style.overline => Some(run),
+            LineFragment::Text(_) | LineFragment::Image(_) | LineFragment::Marker(_) => None,
+        })
+        .expect("上划线那一段该在行内");
+    assert!(run.style.overline);
+    assert!(!run.style.underline, "没写的下划线不该跟着出现");
+    assert!(!run.style.line_through);
+    assert_eq!(marked.lines[0].width, plain.lines[0].width);
+    assert_eq!(marked.lines[0].height, plain.lines[0].height);
+}
+
+/// `inter-character` 的三个同义写法在排版层必须走同一条「拉字间」的路：
+/// 只钉解析值不够，屏上摊在哪种隙上才是这条声明的作用。
+#[test]
+fn inter_character_aliases_choose_char_gaps() {
+    let html = format!("<p>{}</p>", "汉 ".repeat(20).trim());
+    let (_, auto) = typeset(&html, &justify_css(""), 170.0);
+    let auto_line = auto
+        .lines
+        .iter()
+        .take(auto.lines.len().saturating_sub(1))
+        .find(|l| l.justify.is_some())
+        .expect("auto 该有可摊的行");
+    assert_eq!(auto_line.justify.unwrap().mode, JustifyMode::Spaces);
+    for alias in ["inter-character", "inter-ideograph", "distribute"] {
+        let (_, laid) = typeset(
+            &html,
+            &justify_css(&format!("text-justify: {alias}")),
+            170.0,
+        );
+        assert_eq!(laid.lines.len(), auto.lines.len(), "`{alias}` 不该改行数");
+        let line = laid
+            .lines
+            .iter()
+            .take(laid.lines.len().saturating_sub(1))
+            .find(|l| l.justify.is_some())
+            .expect("该有可摊的行");
+        assert_eq!(
+            line.justify.unwrap().mode,
+            JustifyMode::Chars,
+            "`{alias}` 该摊在字间"
+        );
+    }
+}
+
+/// `text-decoration-thickness` / `text-underline-offset` 从样式进到 run。
+#[test]
+fn decoration_thickness_and_offset_reach_the_run() {
+    let (_, laid) = typeset(
+        "<p class='u'>甲</p>",
+        "p { text-indent: 0 } .u { text-decoration: underline 2px; text-underline-offset: 3px }",
+        300.0,
+    );
+    let run = laid.lines[0]
+        .fragments
+        .iter()
+        .find_map(|f| match f {
+            LineFragment::Text(run) if run.style.underline => Some(run),
+            _ => None,
+        })
+        .expect("带下划线的 run 在行内");
+    assert_eq!(run.style.decoration_thickness, Some(2.0));
+    assert_eq!(run.style.decoration_underline_offset, Some(3.0));
 }

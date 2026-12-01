@@ -47,19 +47,20 @@ pub struct VisibleImage {
     ///
     /// 三个用途：点开大图时从**这一张**开始、横滑切图认领这一笔、图上那格 `k/n` 角标。
     pub stack: Option<folio_core::layout::StackMark>,
-    /// 这张图的活儿：怎么取字节、按什么格式解、进图集占多少。**像素不在这里** ——
-    /// 场景只负责「这一帧该摆哪张图」，解没解好由 [`image_atlas`] 答，摆位用排版给的框。
-    /// [`image_atlas`]: crate::ui::features::reader::model::image_atlas::ImageAtlas
+    /// 这张图的活儿：取字节、解格式、占图集多少。**像素不在这里**，解没解好由
+    /// [`ImageAtlas`](crate::ui::features::reader::model::image_atlas::ImageAtlas) 答。
     pub image: crate::ui::foundation::images::DecodeRequest,
-    /// 这张图是不是一条**脚注引用**的标记；是的话带上注文。老书把脚注标记做成一张
-    /// 10px 的「注」图（`蛇结`），外面套一条 `<a epub:type="noteref">`；文字命中碰不到
-    /// 它，所以注文在这里解好带出来，绘制层点它时直接抬弹层。
+    /// 这张图是不是**脚注引用**的标记；是的话带上注文（老书把标记做成一张「注」图，
+    /// 文字命中碰不到它，所以注文在这里解好带出来，绘制层点它时直接抬弹层）。
     pub footnote: Option<String>,
+    /// 祖先与本图 `opacity` 的乘积：绘制时整张按它降 alpha。
+    pub opacity: f32,
+    /// `object-position`：图在盒内的对齐点。
+    pub position: folio_core::content::format::css::computed::BackgroundPosition,
     /// 这张图怎么在 `width × height` 这个盒里摆（CSS 的 `object-fit`）。排版期只定盒；
     /// `cover` / `contain` 要的采样区域在这一格（读者 2026-10-30 报的拉扁问题）。
     pub fit: crate::ui::foundation::images::ObjectFit,
-    /// 叠图切图时这一张的平移（逻辑像素）；0 = 不动。只有动画在跑时才非 0，
-    /// 由 [`super::body::images::image_child`] 的裁切层切掉超出那一格的部分。
+    /// 叠图切图时这一张的平移（逻辑像素）；0 = 不动，只有动画在跑时才非 0。
     pub stack_slide: f32,
     /// 这一张是不是动画里「正在进来」的那一张。角标 `k/n` 只画在其中一张上，
     /// 免得动画那 180 ms 里屏上出现两个同样的角标。
@@ -75,11 +76,9 @@ pub struct Scene {
     pub images: Vec<VisibleImage>,
     pub decorations: Vec<BlockDecor>,
     pub audios: Vec<VisibleAudio>,
-    /// 这一叠里**下一张**的图（不在屏上，只为让它提前解码）。
-    ///
-    /// 叠图横滑切一张时，新那一张的字节第一次才去解：大图（1000×1778 那种封面）
-    /// 一下就是几十毫秒，读者读成「卡一下」。这一格在搭场景时顺手收「第 k+1 格」的
-    /// 请求，绘制侧交给图集预热 —— 与翻页预取同一条思路，命中时 `prepare` 什么都不做。
+    /// 这一叠里**下一张**的图（不在屏上，只为让它提前解码）：横滑切一张时新图第一次
+    /// 才去解，大封面一下几十毫秒，读者读成「卡一下」。这里顺手收「第 k+1 格」的请求，
+    /// 绘制侧交给图集预热 —— 与翻页预取同一条思路，命中时 `prepare` 什么都不做。
     pub upcoming: Vec<crate::ui::foundation::images::DecodeRequest>,
 }
 
@@ -87,28 +86,24 @@ impl Scene {
     /// 把 `[lines]` 这段排版行里、被 `cull`（排版 y 区间）覆盖到的行摆进场景。
     ///
     /// 行内每个 run 用自己的宽度累加定 x；基线一律
-    /// `line.y + line.baseline − origin_y + top`：gpui 自己的 `paint_line` 先把 run 的
-    /// line-height 盒顶摆到 `baseline − (盒高 + ascent − descent)/2`，再由它把基线落回盒内
-    /// 同一个偏移，两头抵消，结果就是这一条线。我们在 `paint` 那一层自己画字形，所以直接用它。
+    /// `line.y + line.baseline − origin_y + top`：gpui 的 `paint_line` 先按 line-height 盒顶
+    /// 与同一偏移把基线落回盒内，两头抵消就是这一条线。我们自己画字形，所以直接用。
     #[allow(clippy::too_many_arguments)]
     pub fn build(
         document: &Document,
         cache: &mut FontCache,
         family: &SharedString,
         lines: Range<usize>,
-        // 这一帧的可见带，说的是**推进轴**上的一段（横排 = 屏上的 y，竖排 = 从长条右缘
-        // 往里数的距离）。分片与裁剔都活在那一根轴上，界面不许自己换成 y 再递进来。
+        // 这一帧的可见带：推进轴上的一段（横排 = 屏上 y，竖排 = 从长条右缘往里数）。
         cull: Range<f32>,
         // 本片在推进轴上的原点（`Fragment::origin_y` 那一个数）。
         origin_y: f32,
-        // 本片沿推进轴的长度（`Fragment::height`）。竖排要用它算这一页的左缘落在哪，
-        // 横排用不到 —— 一列一列从右往左堆，物理 x 与推进轴是反着数的。
+        // 本片沿推进轴的长度（`Fragment::height`）；竖排用它算这一页左缘，横排用不到。
         flow_len: f32,
         x: f32,
         top: f32,
         foreground: Hsla,
-        // 主题的链接色。作者没写 `color` 而这一段在一条 `<a href>` 里时落到它，
-        // 由调用方从当前主题取（引擎里不嵌任何色值）。
+        // 主题链接色：作者没写 `color` 而在 `<a href>` 里时落到它（由调用方取主题）。
         link: Hsla,
         // 章节根的整页底图由阅读器当整窗背板画（见 `body::page_art`），这里跳过它，
         // 别在版心里再画一遍 —— 位置还差着一个页眉与安全区。
@@ -264,6 +259,7 @@ impl Scene {
                                 unit.decoration_color
                                     .map(|color| run_color(Some(color), foreground)),
                             )
+                            .decoration_metrics(unit)
                             // 影子与装饰线同一条来路：`RunStyle` → `RowUnit` → 绘制层。
                             .shadowed(unit.text_shadows.clone())
                             .stroked(unit.text_stroke)
@@ -340,6 +336,8 @@ impl Scene {
                                 },
                                 width: placed.width,
                                 height: placed.height,
+                                opacity: placed.opacity,
+                                position: placed.position,
                                 footnote: document.footnote_note_for_node(placed.node),
                                 // 这一格两侧同为 app 侧的 `ObjectFit`（core 那一层在
                                 // `chapter_layout` 摆位时已经折过来），不再 `into` 一次。
@@ -471,6 +469,7 @@ pub(in crate::ui::features::reader) fn backdrop_decor(
         outline: None,
         backdrop_blur: None,
         clip: None,
+        opacity: 1.0,
     })
 }
 
@@ -552,6 +551,7 @@ mod tests {
             background: Some(Color(193, 204, 192, 255)),
             full_bleed: false,
             clip: None,
+            paint_opacity: 1.0,
             radius: [0.0; 4],
             border: [
                 (0.0, None, BorderStyle::None),
@@ -762,9 +762,8 @@ mod tests {
 
     /// 被整窗背板接管的那一条按**下标**跳，不按 `full_bleed` 跳。
     ///
-    /// 从前这一格只认 `full_bleed`，而《哈利·波特全集》`v1.xhtml` 的根底图没写
-    /// `background-attachment: fixed` —— 于是版心里那一份照旧画了一遍，压在整窗背板与
-    /// 纸底色之上，读者看到的是裁成章高一条的复制品（2026-11-02 真机）。
+    /// 从前只认 `full_bleed`；《哈利·波特全集》`v1.xhtml` 的根底图没写 fixed，
+    /// 版心里那份照旧画了一遍，压在整窗背板与纸底色之上，读者看到裁成章高一条的复制品。
     #[test]
     fn the_taken_over_seed_is_dropped_by_index_not_by_flag() {
         let (decor, _) = place_decorations(
@@ -1242,6 +1241,7 @@ mod tests {
                 }),
                 backdrop_blur: None,
                 clip: None,
+                opacity: 1.0,
             }],
             ..Default::default()
         };

@@ -94,3 +94,40 @@ fn background_origin_insets_independently_of_the_clip_box() {
     );
     assert_eq!(origin.2, border.2 - 28.0, "定位盒宽缩掉两边：{origin:?}");
 }
+
+/// `opacity` 沿祖先相乘后落到装饰种子上，绘制侧再按它降 alpha。
+#[test]
+fn block_opacity_multiplies_through_the_seed() {
+    let html = "<div class='a'>甲</div>";
+    let dom = Dom::parse(html.as_bytes());
+    let styles = cascade(
+        &dom,
+        &RuleSet::parse(
+            "body { opacity: 0.5 } .a { opacity: 0.5; background-color: #fff }",
+            Origin::Author,
+        ),
+        &ComputedStyle::default(),
+        "",
+    );
+    let laid = layout(
+        &dom,
+        &styles,
+        find(&dom, "body"),
+        LayoutOptions {
+            width: 200.0,
+            light: false,
+            allow_vertical: false,
+            page_height: None,
+            screen_width: None,
+            screen_height: None,
+        },
+        &Mono,
+        &NoImages,
+    );
+    let seeds = laid.decor_seeds(&styles);
+    assert_eq!(seeds.len(), 1, "只有这一块带装饰：{seeds:?}");
+    assert!(
+        (seeds[0].paint_opacity - 0.25).abs() < 1e-6,
+        "祖先与本块的 opacity 相乘：{seeds:?}"
+    );
+}

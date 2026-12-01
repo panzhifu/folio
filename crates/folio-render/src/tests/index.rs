@@ -431,6 +431,7 @@ fn reference_seeds(layout: &Layout, styles: &StyledDom) -> Vec<DecorSeed> {
             box_shadows: style.box_shadows.clone(),
             outline: style.outline.filter(|(w, _, _, _)| *w > 0.0),
             backdrop_blur: style.backdrop_blur,
+            paint_opacity: style.paint_opacity,
         });
     }
     out
@@ -623,4 +624,64 @@ fn a_backdrop_filter_alone_puts_the_block_in_the_table() {
     let seeds = one(box_at(1, 0.0, 60.0, true)).decor_seeds(&sheet);
     assert_eq!(seeds.len(), 1, "只有毛玻璃也要进表");
     assert_eq!(seeds[0].backdrop_blur, Some(8.0));
+}
+
+/// 两色标渐变与带 `spread` 的 `box-shadow` 从作者 CSS 折进 `DecorSeed`：
+/// 绘制层拿到的就是这两个特性各自的完整参数，不在绘制前才现补默认值。
+#[test]
+fn a_gradient_and_a_spread_shadow_reach_the_decor_seed() {
+    use crate::{LayoutOptions, NoImages, layout};
+    use folio_format::css::computed::cascade;
+    use folio_format::css::{Origin, RuleSet};
+    use folio_format::dom::Dom;
+
+    let html = "<p class=box>正文</p>";
+    let css = ".box { background: linear-gradient(90deg, #f00 20%, #00f); \
+               box-shadow: 1px 2px 3px 4px #123456 }";
+    let dom = Dom::parse(html.as_bytes());
+    let styles = cascade(
+        &dom,
+        &RuleSet::parse(css, Origin::Author),
+        &ComputedStyle::default(),
+        "",
+    );
+    let laid = layout(
+        &dom,
+        &styles,
+        super::find(&dom, "body"),
+        LayoutOptions {
+            width: 200.0,
+            light: false,
+            allow_vertical: true,
+            page_height: None,
+            screen_width: None,
+            screen_height: None,
+        },
+        &super::Mono,
+        &NoImages,
+    );
+    let seeds = laid.decor_seeds(&styles);
+    let seed = seeds
+        .iter()
+        .find(|seed| !seed.box_shadows.is_empty())
+        .expect("带阴影的块该进装饰短表");
+
+    let gradient = seed.background_images[0]
+        .gradient
+        .as_ref()
+        .expect("渐变该作为背景图层进种子");
+    assert_eq!(gradient.angle_deg, Some(90.0));
+    assert_eq!(gradient.stops[0].color, Color(255, 0, 0, 255));
+    assert_eq!(gradient.stops[0].position, Some(0.2));
+    assert_eq!(gradient.stops[1].color, Color(0, 0, 255, 255));
+    assert_eq!(gradient.stops[1].position, Some(1.0), "末端没写位置补 1");
+
+    let shadow = &seed.box_shadows[0];
+    assert_eq!(
+        (shadow.dx, shadow.dy, shadow.blur, shadow.spread),
+        (1.0, 2.0, 3.0, 4.0),
+        "第四长度 spread 必须原样到绘制层"
+    );
+    assert_eq!(shadow.color, Some(Color(0x12, 0x34, 0x56, 0xff)));
+    assert!(!shadow.inset);
 }

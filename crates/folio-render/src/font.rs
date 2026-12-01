@@ -110,6 +110,10 @@ pub struct RunStyle {
     pub decoration_style: DecorationStyle,
     /// `text-decoration-color`。`None` = 跟字色（CSS 的 `currentColor`）。
     pub decoration_color: Option<Color>,
+    /// `text-decoration-thickness`：线宽（px）。`None` = 绘制层默认 1px。
+    pub decoration_thickness: Option<f32>,
+    /// `text-underline-offset`：下划线相对默认落点的偏移（px，正数向下）。
+    pub decoration_underline_offset: Option<f32>,
     /// 这一段在不在一条链接里（[`ComputedStyle::link`]）。作者没写 `color` 时，绘制层拿它
     /// 换**当前主题**的链接色；作者写了就照作者的走。
     pub link: bool,
@@ -158,6 +162,8 @@ impl std::hash::Hash for RunStyle {
         self.overline.hash(state);
         (self.decoration_style as u8).hash(state);
         self.decoration_color.hash(state);
+        self.decoration_thickness.map(f32::to_bits).hash(state);
+        self.decoration_underline_offset.map(f32::to_bits).hash(state);
         self.link.hash(state);
         // 影子表：条数 + 逐条按值（`TextShadow` 自己实现了 Hash，f32 走 `to_bits`）。
         self.text_shadows.len().hash(state);
@@ -268,6 +274,8 @@ impl RunStyle {
             overline: style.overline,
             decoration_style: style.decoration_style,
             decoration_color: style.decoration_color,
+            decoration_thickness: style.decoration_thickness,
+            decoration_underline_offset: style.decoration_underline_offset,
             link: style.link,
             text_shadows: style.text_shadows.clone(),
             text_stroke: style.text_stroke,

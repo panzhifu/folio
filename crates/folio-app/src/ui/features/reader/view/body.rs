@@ -121,8 +121,7 @@ struct TurnFrame {
 
 /// 一次翻页在这一帧产出的全部东西：纸面阴影、卷曲网格、三份捕获副本与它们的目标页。
 ///
-/// 两臂（可重排 / 定版式）写同一份，`body::render` 后半段的装配只读它。从前这是
-/// 十五个并列的 `&mut` 出参，每加一层捕获就要在七个结构体里各加一格。
+/// 两臂（可重排 / 定版式）写同一份，`body::render` 后半段的装配只读它。
 struct TurnPaint {
     /// 盖在两张纸之上的折面投影与纸边光；其余档位是空清单。
     shades: turn_animation::Shades,
@@ -662,9 +661,8 @@ impl Render for ReaderSession {
         // `appearance.page_turn`、而摆法按书存在会话里，两头隔着一条边界
         // （判据本身在 `chrome::reconcile`）。
         //
-        // 从前这里有一条 `!is_compact()` 的闸：手机档不参与按宽度重算，因为装不下两栏时
-        // 默认档就是连续滚动 —— 那正是「在手机上选了仿真翻页却什么都不变」的成因。
-        // 默认档不再回连续之后，那条闸要的东西没有了。
+        // 从前这里有一条 `!is_compact()` 的闸：手机档不参与按宽度重算 —— 那正是「在手机上
+        // 选了仿真翻页却什么都不变」的成因。默认档不再回连续之后，那条闸要的东西没有了。
         //
         // 换档统一走 `adopt_mode`：它把「第几个字」从旧摆法的坐标搬到新摆法里。
         // 这里直接赋 `self.mode` 会让连续 → 分页那一趟丢掉章内位置 —— 读者在
@@ -745,9 +743,8 @@ impl Render for ReaderSession {
         // 那一页纸占的矩形，**元素坐标**（与字形的 `run.x` / `run.baseline` 同一把尺）：
         // 折线、逐字裁剪、折面多边形、网格的页框、手指坐标的归一化，全算在这一套里。
         //
-        // 只有这一处定义它。从前捕获纹理按 `content_bounds`（字形元素自己的那块）烘、折线按
-        // 这一块摆、手指按 `content_bounds` 归一 —— 三个数差着页边距，卷起来那一片采到的是
-        // 横移过的页面，读成「纸上的字与底下那半页对不齐」。
+        // 只有这一处定义它。从前捕获纹理、折线、手指归一各按不同的盒算 —— 三个数差着
+        // 页边距，卷起来那一片采到的是横移过的页面，读成「纸上的字与底下那半页对不齐」。
         // 两种内容都从窗口 `(0,0)` 起：状态栏/手势条是**纸内**的安全区，正文与读数带
         // 在页内让开它，纸（底色/整页图）铺到它上面。
         //
@@ -1474,10 +1471,9 @@ impl Render for ReaderSession {
             column = column.child(note);
         }
 
-        // `render` 这一段结账。收在**整条元素树搭完**之后：从前它收在连续滚动那一臂的
-        // 中途，于是选区矩形、菜单条、overlay 装配那一段两头都不算（`total = render + paint`
-        // 是恒等式，那段时间就凭空消失了）。gpui 拿这棵树去做 taffy 布局与合成仍然在
-        // 这一格**之外** —— 那部分落在 `gap_us` 里，这一层量不到。
+        // `render` 这一段结账。收在**整条元素树搭完**之后：从前它收在连续滚动那一臂的中途，
+        // 于是选区矩形、菜单条、overlay 装配两头都不算（`total = render + paint` 是恒等式）。
+        // gpui 拿这棵树去做 taffy 布局与合成仍在这一格**之外**，那部分落在 `gap_us` 里。
         let __total = __render.ns();
         crate::ui::features::reader::model::perf::add(|frame| frame.render_ns = __total);
         // 「不走动画」那一档的章界：目标章排好后当场落章。放在元素树搭完之后、
@@ -1628,7 +1624,9 @@ mod truth_tables {
     use super::decor::{dash_spans, three_d_tone};
     use super::marks::text_ink_box;
     use crate::ui::features::reader::motion::turn_animation::{Crease, Cut, Sheet};
-    use folio_core::content::format::css::computed::{ComputedStyle, ObjectFit, TextAlign};
+    use folio_core::content::format::css::computed::{
+        BackgroundPosition, ComputedStyle, ObjectFit, TextAlign,
+    };
     use folio_core::layout::{ImageRun, LineBox, LineFragment, LineRun, RunStyle};
 
     /// 一张整页底图只属于自己那一节的盒子。
@@ -1684,6 +1682,8 @@ mod truth_tables {
                     baseline_shift: 0.0,
                     fit: ObjectFit::Fill,
                     hidden: false,
+                    opacity: 1.0,
+                    position: BackgroundPosition::center(),
                 }),
                 LineFragment::Text(LineRun {
                     node: 0,

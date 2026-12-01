@@ -2,6 +2,8 @@
 //!
 //! 从 `css::computed` 切出来只因为 computed.rs 贴着行数上限；对外路径经 `pub use` 保持不变。
 
+use std::hash::{Hash, Hasher};
+
 use super::{Color, Length};
 
 /// 背景的一层：`background-image` 的一个 `url()` 或一段 `linear-gradient(...)`，
@@ -119,6 +121,54 @@ impl Default for BackgroundPosition {
             x: BackgroundAxis::Edge(BackgroundEdge::Start, None),
             y: BackgroundAxis::Edge(BackgroundEdge::Start, None),
         }
+    }
+}
+
+impl BackgroundPosition {
+    /// 两轴都居中：`object-position` 的初值（`background-position` 的初值是起始边）。
+    pub fn center() -> Self {
+        Self {
+            x: BackgroundAxis::Edge(BackgroundEdge::Center, None),
+            y: BackgroundAxis::Edge(BackgroundEdge::Center, None),
+        }
+    }
+
+    /// 层叠哈希：`Length` 含 f32，不能 `derive(Hash)`，按位折。
+    pub fn hash_style(&self, h: &mut impl Hasher) {
+        for axis in [self.x, self.y] {
+            match axis {
+                BackgroundAxis::Edge(edge, offset) => {
+                    0u8.hash(h);
+                    (edge as u8).hash(h);
+                    offset.is_some().hash(h);
+                    if let Some(length) = offset {
+                        hash_length(length, h);
+                    }
+                }
+                BackgroundAxis::Length(length) => {
+                    1u8.hash(h);
+                    hash_length(length, h);
+                }
+                BackgroundAxis::Fraction(fraction) => {
+                    2u8.hash(h);
+                    fraction.to_bits().hash(h);
+                }
+            }
+        }
+    }
+}
+
+fn hash_length(length: Length, h: &mut impl Hasher) {
+    match length {
+        Length::Px(value) => {
+            0u8.hash(h);
+            value.to_bits().hash(h);
+        }
+        Length::Percent(percent) => {
+            1u8.hash(h);
+            percent.to_bits().hash(h);
+        }
+        Length::Auto => 2u8.hash(h),
     }
 }
 

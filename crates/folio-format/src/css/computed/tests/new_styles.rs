@@ -4,8 +4,8 @@
 
 use super::{author, style, tag};
 use crate::css::computed::{
-    BorderStyle, ColumnFill, ColumnSpan, Cursor, FontKerning, FontSmoothing, FontStretch,
-    TextCombine, TextRendering,
+    BackgroundAxis, BackgroundEdge, BorderStyle, ColumnFill, ColumnSpan, Cursor, FontKerning,
+    FontSmoothing, FontStretch, TextCombine, TextRendering,
 };
 
 /// `font-stretch` 九档关键字与百分比都按宽度档落字段；百分比按 CSS 边界就近折；
@@ -273,4 +273,95 @@ fn text_combine_recognises_upright_and_webkit_names() {
     let bad = author("<p>x</p>", "p { text-combine-upright: digits 5 }");
     assert_eq!(bad.styled.ignored, 1);
     assert_eq!(style(&bad, tag(&bad, "p")).text_combine, TextCombine::None);
+}
+
+/// 装饰线厚度/下划线偏移进字段；简写带长度不再整条作废。
+#[test]
+fn decoration_thickness_and_underline_offset_are_recorded() {
+    let page = author(
+        "<p>甲</p>",
+        "p { text-decoration: underline 2px; text-underline-offset: 3px }",
+    );
+    let p = style(&page, tag(&page, "p"));
+    assert!(p.underline, "简写里的下划线要接住");
+    assert_eq!(p.decoration_thickness, Some(2.0));
+    assert_eq!(p.decoration_underline_offset, Some(3.0));
+    assert_eq!(page.styled.ignored, 0, "带长度的简写不该整条作废");
+
+    let thick = author(
+        "<p>x</p>",
+        "p { text-decoration: underline; text-decoration-thickness: thick }",
+    );
+    let p = style(&thick, tag(&thick, "p"));
+    assert_eq!(p.decoration_thickness, Some(3.0), "thick 折 3px");
+    assert_eq!(thick.styled.ignored, 0);
+}
+
+/// `object-position` 与 `background-position` 同一套两值语法；初值居中。
+#[test]
+fn object_position_parses_like_background_position() {
+    let page = author("<img src='a.png'>", "img { object-position: left bottom }");
+    let img = style(&page, tag(&page, "img"));
+    assert_eq!(
+        img.object_position.x,
+        BackgroundAxis::Edge(BackgroundEdge::Start, None)
+    );
+    assert_eq!(
+        img.object_position.y,
+        BackgroundAxis::Edge(BackgroundEdge::End, None)
+    );
+
+    let page = author("<img src='a.png'>", "img { object-position: 25% 75% }");
+    let img = style(&page, tag(&page, "img"));
+    assert_eq!(img.object_position.x, BackgroundAxis::Fraction(0.25));
+    assert_eq!(img.object_position.y, BackgroundAxis::Fraction(0.75));
+    assert_eq!(page.styled.ignored, 0);
+
+    let default = author("<img src='a.png'>", "");
+    let img = style(&default, tag(&default, "img"));
+    assert_eq!(img.object_position, crate::css::computed::BackgroundPosition::center());
+}
+
+/// `font-variant-*` 三条长写折进 shaping 特性表；`normal` 回到初值，后写覆盖前写。
+#[test]
+fn font_variant_longhands_fold_into_shaping_features() {
+    let page = author(
+        "<p>x</p>",
+        "p { font-variant-numeric: tabular-nums slashed-zero; \
+             font-variant-ligatures: none; \
+             font-variant-east-asian: traditional full-width }",
+    );
+    let features = style(&page, tag(&page, "p")).shaping_features();
+    let has = |tag: &str, value: u32| {
+        features
+            .iter()
+            .any(|(name, got)| name == tag && *got == value)
+    };
+    assert!(has("tnum", 1), "{features:?}");
+    assert!(has("zero", 1), "{features:?}");
+    assert!(has("liga", 0), "{features:?}");
+    assert!(has("calt", 0), "{features:?}");
+    assert!(has("trad", 1), "{features:?}");
+    assert!(has("fwid", 1), "{features:?}");
+    assert_eq!(page.styled.ignored, 0);
+
+    let page = author(
+        "<p>x</p><i>x</i>",
+        "p { font-variant-numeric: tabular-nums } i { font-variant-numeric: normal }",
+    );
+    let features = style(&page, tag(&page, "i")).shaping_features();
+    assert!(
+        features.iter().any(|(name, got)| name == "tnum" && *got == 0),
+        "子级 normal 关掉继承来的 tnum：{features:?}"
+    );
+
+    let page = author(
+        "<p>x</p>",
+        "p { font-feature-settings: \"tnum\" 0; font-variant-numeric: tabular-nums }",
+    );
+    let features = style(&page, tag(&page, "p")).shaping_features();
+    assert!(
+        features.iter().any(|(name, got)| name == "tnum" && *got == 1),
+        "后写的长写覆盖前面的特性表：{features:?}"
+    );
 }

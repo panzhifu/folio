@@ -149,11 +149,13 @@ fn paint_decor_line(
     color: Hsla,
     style: DecorationStyle,
     underline: bool,
+    thickness: Pixels,
 ) {
     let length = f32::from(width);
     if length <= 0.0 {
         return;
     }
+    let t = f32::from(thickness).max(0.5);
     match style {
         DecorationStyle::Solid => {
             if underline {
@@ -161,7 +163,7 @@ fn paint_decor_line(
                     at,
                     width,
                     &UnderlineStyle {
-                        thickness: px(1.),
+                        thickness,
                         color: Some(color),
                         wavy: false,
                     },
@@ -171,7 +173,7 @@ fn paint_decor_line(
                     at,
                     width,
                     &StrikethroughStyle {
-                        thickness: px(1.),
+                        thickness,
                         color: Some(color),
                     },
                 );
@@ -182,7 +184,7 @@ fn paint_decor_line(
                 at,
                 width,
                 &UnderlineStyle {
-                    thickness: px(1.),
+                    thickness,
                     color: Some(color),
                     wavy: true,
                 },
@@ -192,29 +194,29 @@ fn paint_decor_line(
             at,
             width,
             &StrikethroughStyle {
-                thickness: px(1.),
+                thickness,
                 color: Some(color),
             },
         ),
         DecorationStyle::Double => {
-            for offset in [0.0, 2.0] {
+            for offset in [0.0, 2.0 * t] {
                 window.paint_quad(fill(
-                    Bounds::new(point(at.x, at.y + px(offset)), size(px(length), px(1.))),
+                    Bounds::new(point(at.x, at.y + px(offset)), size(px(length), px(t))),
                     color,
                 ));
             }
         }
         DecorationStyle::Dotted | DecorationStyle::Dashed => {
             let (dash, gap): (f32, f32) = if style == DecorationStyle::Dotted {
-                (1.0, 2.0)
+                (t, 2.0 * t)
             } else {
-                (3.0, 3.0)
+                (3.0 * t, 3.0 * t)
             };
             let mut x = 0.0f32;
             while x < length {
                 let len = dash.min(length - x);
                 window.paint_quad(fill(
-                    Bounds::new(point(at.x + px(x), at.y), size(px(len), px(1.))),
+                    Bounds::new(point(at.x + px(x), at.y), size(px(len), px(t))),
                     color,
                 ));
                 x += dash + gap;
@@ -356,6 +358,94 @@ fn add_circle(path: &mut PathBuilder, cx: Pixels, cy: Pixels, r: f32) {
     path.close();
 }
 
+/// 一条 run 的装饰线：竖排自己画竖矩形，横排交给 [`paint_rule`]。
+///
+/// 宽度用 `shaped.width`（画出来的那份），不用布局给的 run 宽：后者含 `word-spacing`
+/// 一类的富余，线会伸到字后面去。被折线裁到的这一张这一帧整条不画 —— 字按逐点判据
+/// 收了，线的起止却没有对应的收法（它是一整条 run 一个矩形，而折线是斜的）。
+pub(super) fn paint_run_decorations(
+    window: &mut Window,
+    run: &GlyphRun,
+    shaped: &LineLayout,
+    origin: Point<Pixels>,
+    ink: Hsla,
+) {
+    if !(run.underline || run.line_through || run.overline) || run.cut.is_some() {
+        return;
+    }
+    let flow = run.flow;
+    let color = run
+        .decoration_color
+        .map_or(ink, |color| color.opacity(run.opacity));
+    let thickness = run.decoration_thickness.unwrap_or(1.0);
+    if flow.is_vertical() {
+        // 竖排：线是**竖**的，而 `paint_underline` / `paint_strikethrough` 只会画
+        // `size(width, thickness)` 的横矩形（`gpui-pre/window.rs:4846-4892`），
+        // 所以这里自己走 `paint_quad`。把基线喂 0，拿回来的就是纯深度；
+        // 深度与长度都经同一处投影换成物理的 x / y —— `vertical-rl` 的正深度往**左**。
+        // 竖排只画实线：波浪/点/虚线的切段依赖横排推进轴，这里不另立斜向几何。
+        let (u, s) = decoration_y(px(0.0), px(run.box_height), shaped.ascent, shaped.descent);
+        let o = overline_y(px(0.0), px(run.box_height), shaped.ascent, shaped.descent);
+        let u = f32::from(u) + run.decoration_underline_offset.unwrap_or(0.0);
+        let (run_inline, run_cross) = flow.project(run.x, run.baseline);
+        for (on, depth) in [
+            (run.underline, u),
+            (run.line_through, f32::from(s)),
+            (run.overline, f32::from(o)),
+        ] {
+            if !on {
+                continue;
+            }
+            let (dx, dy) = flow.project_delta(0.0, depth);
+            let (lx, lt) = flow.project(f32::from(shaped.width), thickness);
+            window.paint_quad(fill(
+                Bounds::new(
+                    point(
+                        origin.x + px(run_inline + dx),
+                        origin.y + px(run_cross + dy),
+                    ),
+                    size(px(lx), px(lt)),
+                ),
+                color,
+            ));
+        }
+        return;
+    }
+    let baseline_x = origin.x + px(run.x);
+    let baseline_y = origin.y + px(run.baseline);
+    let (underline_y, strikethrough_y) = decoration_y(
+        baseline_y,
+        px(run.box_height),
+        shaped.ascent,
+        shaped.descent,
+    );
+    let overline_y = overline_y(
+        baseline_y,
+        px(run.box_height),
+        shaped.ascent,
+        shaped.descent,
+    );
+    let underline_y = underline_y + px(run.decoration_underline_offset.unwrap_or(0.0));
+    let thickness = px(thickness);
+    for (on, y, underline) in [
+        (run.underline, underline_y, true),
+        (run.line_through, strikethrough_y, false),
+        (run.overline, overline_y, false),
+    ] {
+        if on {
+            paint_rule(
+                window,
+                point(baseline_x, y),
+                shaped.width,
+                color,
+                run.decoration_style,
+                underline,
+                thickness,
+            );
+        }
+    }
+}
+
 /// 横排那一支调用的装饰线入口：名字单独一层，`paint_run` 不必知道实线/波浪的分支。
 pub(super) fn paint_rule(
     window: &mut Window,
@@ -364,8 +454,9 @@ pub(super) fn paint_rule(
     color: Hsla,
     style: DecorationStyle,
     underline: bool,
+    thickness: Pixels,
 ) {
-    paint_decor_line(window, at, width, color, style, underline);
+    paint_decor_line(window, at, width, color, style, underline, thickness);
 }
 
 #[cfg(test)]

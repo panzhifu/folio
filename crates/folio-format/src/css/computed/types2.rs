@@ -297,12 +297,13 @@ pub enum CellVAlign {
     Bottom,
 }
 
-/// `vertical-align` 落在**行内盒**上的那两档「对齐父盒字体上下沿」的关键字。
+/// `vertical-align` 落在**行内盒**上的五档对齐关键字。
 ///
 /// `super` / `sub` / 长度 / 百分比在层叠期就能折成 px（[`ComputedStyle::baseline_shift`]），
-/// 所以不在这里；`top` / `bottom` / `middle` 要对齐**整条行盒**，得等一行排完才知道，
-/// 仍在 `KNOWN_UNIMPLEMENTED` 那一档。这里只收真书里出现的那两条：
-/// `text-top`（《哈利·波特》`sup img` 482 个元素）与 `text-bottom`。
+/// 所以不在这里；这五档要等排版期拿到盒高与父盒字体度量才能折成位移。
+/// `text-top`（《哈利·波特》`sup img` 482 个元素）与 `text-bottom` 贴父盒字体的上下沿；
+/// `top` / `bottom` / `middle` 按父盒的行内盒（strut，含半 leading）归位，排版层用
+/// 父盒字体度量与 `line-height` 折成位移，不另建一整行的全局对齐通道。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum InlineVAlign {
     /// 贴基线，也就是初值。
@@ -312,6 +313,12 @@ pub enum InlineVAlign {
     TextTop,
     /// 盒底对齐父盒的字体底（父盒的 descent，基线以下）。
     TextBottom,
+    /// 盒顶贴整条行盒的顶。
+    Top,
+    /// 盒中线与父盒字体的 x 高度中线对齐。
+    Middle,
+    /// 盒底贴整条行盒的底。
+    Bottom,
 }
 
 /// `ruby-align`：注音（`<rt>`）在它的基字上方横向摆在哪一段。

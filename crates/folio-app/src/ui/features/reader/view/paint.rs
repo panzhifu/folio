@@ -21,18 +21,18 @@ use folio_core::layout::{Justify, JustifyMode, cjk_latin_gap};
 use gpui_kit::{
     App, Bounds, ContentMask, Element, ElementId, Font, GlobalElementId, Hsla, InspectorElementId,
     LayoutId, Length, LineLayout, Pixels, Point, SharedString, StrikethroughStyle, Style, TextRun,
-    UnderlineStyle, WeakEntity, Window, black, fill, point, px, relative, size,
+    UnderlineStyle, WeakEntity, Window, black, point, px, relative, size,
 };
 
 use crate::ui::features::reader::components::selection::{self, SelectionVisual};
+use crate::ui::features::reader::model::chapter_layout::RowUnit;
 use crate::ui::features::reader::model::session::ReaderSession;
 
 mod bold;
 mod decorations;
 pub(in crate::ui::features::reader) mod marks;
 use decorations::{
-    decoration_y, overline_y, paint_emphasis, paint_rule, paint_shadows, rendering_mode,
-    transformed_origin,
+    paint_emphasis, paint_run_decorations, paint_shadows, rendering_mode, transformed_origin,
 };
 pub(in crate::ui::features::reader) use marks::{Mark, WAVE_HEIGHT, paint_mark};
 
@@ -65,6 +65,9 @@ pub struct GlyphRun {
     /// 装饰线形状与颜色（`text-decoration-style` / `-color`）。颜色 `None` = 跟字色。
     pub decoration_style: DecorationStyle,
     pub decoration_color: Option<Hsla>,
+    /// `text-decoration-thickness` / `text-underline-offset`（px）。`None` = 默认 1px / 默认落点。
+    pub decoration_thickness: Option<f32>,
+    pub decoration_underline_offset: Option<f32>,
     /// `text-shadow` 的图层表（CSS 可继承、可多值）。空表是常态，克隆只加一次引用计数。
     /// 影子必须在整条 run 的字**之前**铺完：逐字「先影后字」会让后一个字的影子压住前一个
     /// 字的笔画，所以 [`paint_shadows`] 单独走一趟，且走在字形那一层之外。
@@ -72,7 +75,7 @@ pub struct GlyphRun {
     /// `-webkit-text-stroke` 的描边宽度与颜色；`None` 不画。
     pub text_stroke: Option<TextStroke>,
     /// 这个 run 的 inline box 高（`font_size × line-height`），只用来定装饰线落点。
-    /// gpui 的 `paint_line` 算基线与删除线都要它（[`decoration_y`]），`ShapedLine` 里没有。
+    /// gpui 的 `paint_line` 算基线与删除线都要它（[`decorations::decoration_y`]），`ShapedLine` 里没有。
     pub box_height: f32,
     /// 这一条 run 在章内的身份 `(行号, 行内片段槽位)`，由 `Scene::build` 按
     /// enumerate 盖上。`None` = 兜底那一行或测试里手搓的 run，不参与 shaping 表。
@@ -132,6 +135,8 @@ impl GlyphRun {
             overline: false,
             decoration_style: DecorationStyle::Solid,
             decoration_color: None,
+            decoration_thickness: None,
+            decoration_underline_offset: None,
             text_shadows: Arc::default(),
             text_stroke: None,
             // 默认按字号一档（UA 的 `line-height: normal` 近似）。真排版会用
@@ -223,6 +228,13 @@ impl GlyphRun {
     pub fn decoration(mut self, style: DecorationStyle, color: Option<Hsla>) -> Self {
         self.decoration_style = style;
         self.decoration_color = color;
+        self
+    }
+
+    /// 装饰线厚度与下划线偏移（px）；`None` 走绘制层默认值。
+    pub fn decoration_metrics(mut self, unit: &RowUnit) -> Self {
+        self.decoration_thickness = unit.decoration_thickness;
+        self.decoration_underline_offset = unit.decoration_underline_offset;
         self
     }
 
@@ -569,12 +581,12 @@ pub(in crate::ui::features::reader) fn shape(window: &Window, run: &GlyphRun) ->
         // 单条 run 进 `layout_line` 时这两格只参与「要不要切 font run」的判断，而只有一条
         // 就无从切起 —— 它们不影响回来的几何，留着是为了哪天传多条 run 时口径不漂。
         underline: run.underline.then_some(UnderlineStyle {
-            thickness: px(1.),
+            thickness: px(run.decoration_thickness.unwrap_or(1.0)),
             color: Some(run.decoration_color.unwrap_or(run.color)),
             wavy: run.decoration_style == DecorationStyle::Wavy,
         }),
         strikethrough: run.line_through.then_some(StrikethroughStyle {
-            thickness: px(1.),
+            thickness: px(run.decoration_thickness.unwrap_or(1.0)),
             color: Some(run.decoration_color.unwrap_or(run.color)),
         }),
     };
@@ -687,14 +699,6 @@ fn paint_run(
     };
     let origin = transformed_origin(origin, run, &shaped);
     let ink = run.color.opacity(run.opacity);
-
-    let baseline_x = origin.x + px(run.x);
-    let baseline_y = origin.y + px(run.baseline);
-    // 上面那一对是**横排那一档**的读法，只有画装饰线那条老路还在用。
-    // 竖排走下面这一对：`run.x` / `run.baseline` 是两个轴中性的纯量（沿字的起点、
-    // 基线在侧轴上的位置），经 `project` 才知道各落在物理的哪根轴上。
-    let flow = run.flow;
-    let (run_inline, run_cross) = flow.project(run.x, run.baseline);
     let embolden = bold::needs_synthetic_bold(window, &run.font, synthetic_bold);
     let mode = rendering_mode(run.font_smoothing);
     let stroke = run.text_stroke.map(|s| {
@@ -737,99 +741,7 @@ fn paint_run(
         }
     });
     crate::ui::features::reader::model::perf::add(|frame| frame.glyph_ns += __t_glyph.ns());
-    // 装饰线自己画：glyph 循环只读字形，少这一段就是「解析了却没人画」。
-    // 整条 run 一种样式，宽度用 `shaped.width`（画出来的那份），不用布局给的 run 宽：
-    // 后者含 `word-spacing` 一类的富余，线会伸到字后面去。
-    //
-    // 被折线裁到的这一张这一帧不画装饰线：字按逐点判据收了，线的起止却没有对应的收法
-    // （它是一整条 run 一个矩形，而折线是斜的），伸到折线外面会比缺一根线更难看。
-    // 280ms 之内的事，且只影响带装饰线的那些 run。
-    if (run.underline || run.line_through || run.overline)
-        && run.cut.is_none()
-        && flow.is_vertical()
-    {
-        // 竖排：线是**竖**的，而 `paint_underline` / `paint_strikethrough` 只会画
-        // `size(width, thickness)` 的横矩形（`gpui-pre/window.rs:4846-4892`），
-        // 所以这里自己走 `paint_quad`。
-        // 「离基线多远」仍按横排那一份式子算：把基线喂 0，拿回来的就是纯深度；
-        // 深度与长度都经同一处投影换成物理的 x / y —— `vertical-rl` 的正深度往**左**。
-        //
-        // 竖排只画实线：波浪/点/虚线的切段依赖横排推进轴，这里不另立斜向几何。
-        let (u, s) = decoration_y(px(0.0), px(run.box_height), shaped.ascent, shaped.descent);
-        let o = overline_y(px(0.0), px(run.box_height), shaped.ascent, shaped.descent);
-        let width = shaped.width;
-        let color = run
-            .decoration_color
-            .map_or(ink, |color| color.opacity(run.opacity));
-        for (on, depth) in [
-            (run.underline, f32::from(u)),
-            (run.line_through, f32::from(s)),
-            (run.overline, f32::from(o)),
-        ] {
-            if !on {
-                continue;
-            }
-            let (dx, dy) = flow.project_delta(0.0, depth);
-            let (lx, lt) = flow.project(f32::from(width), 1.0);
-            window.paint_quad(fill(
-                Bounds::new(
-                    point(
-                        origin.x + px(run_inline + dx),
-                        origin.y + px(run_cross + dy),
-                    ),
-                    size(px(lx), px(lt)),
-                ),
-                color,
-            ));
-        }
-    } else if (run.underline || run.line_through || run.overline) && run.cut.is_none() {
-        let (underline_y, strikethrough_y) = decoration_y(
-            baseline_y,
-            px(run.box_height),
-            shaped.ascent,
-            shaped.descent,
-        );
-        let overline_y = overline_y(
-            baseline_y,
-            px(run.box_height),
-            shaped.ascent,
-            shaped.descent,
-        );
-        let width = shaped.width;
-        let color = run
-            .decoration_color
-            .map_or(ink, |color| color.opacity(run.opacity));
-        if run.underline {
-            paint_rule(
-                window,
-                point(baseline_x, underline_y),
-                width,
-                color,
-                run.decoration_style,
-                true,
-            );
-        }
-        if run.line_through {
-            paint_rule(
-                window,
-                point(baseline_x, strikethrough_y),
-                width,
-                color,
-                run.decoration_style,
-                false,
-            );
-        }
-        if run.overline {
-            paint_rule(
-                window,
-                point(baseline_x, overline_y),
-                width,
-                color,
-                run.decoration_style,
-                false,
-            );
-        }
-    }
+    paint_run_decorations(window, run, &shaped, origin, ink);
     // 着重号：画完字之后逐字点/圈。
     if run.emphasis != EmphasisStyle::None && run.cut.is_none() {
         paint_emphasis(window, origin, run, &shaped);
@@ -846,11 +758,10 @@ mod tests {
     //! 点名导入而不是 `use super::*`：`gpui_kit` 转出整个 `gpui`，里面有个叫 `test` 的属性宏，
     //! glob 会让 `#[test]` 递归展开成它。
     use super::bold::wants_synthetic_bold_when;
-    use super::decorations::shadow_copies;
+    use super::decorations::{decoration_y, overline_y, shadow_copies};
     use super::{
-        GlyphRun, GlyphsElement, decoration_y,
+        GlyphRun, GlyphsElement,
         marks::{WAVE_LENGTH, wave_half_waves},
-        overline_y,
     };
     use folio_core::content::format::css::computed::TextShadow;
     use gpui_kit::{Bounds, Font, FontWeight, Pixels, SharedString, point, px, size};

@@ -406,9 +406,10 @@ pub(super) fn image_child(
     // 可能超出盒的矩形，再靠盒的 `overflow_hidden` 裁。
     let source = rendered.size(0);
     let (source_w, source_h) = (source.width.0 as f32, source.height.0 as f32);
-    let (ox, oy, w, h) = image
-        .fit
-        .placement(source_w, source_h, image.width, image.height);
+    let (ox, oy, w, h) =
+        image
+            .fit
+            .placement(source_w, source_h, image.width, image.height, image.position);
     // 这一张比框大出多少：`cover` 按比例盖满盒子，多出来的那一圈被 `overflow_hidden`
     // 裁掉 —— 那一圈正是读者想拖着看的内容。`slack` 为 0 的图不进命中表（拖它没意义）。
     let slack = ((w - image.width).max(0.0), (h - image.height).max(0.0));
@@ -440,6 +441,7 @@ pub(super) fn image_child(
                 .h(px(image.height))
                 .rounded(px(radius))
                 .overflow_hidden()
+                .opacity(image.opacity)
                 .child(
                     img(rendered)
                         .absolute()

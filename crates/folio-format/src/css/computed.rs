@@ -98,8 +98,7 @@ impl Bleed {
 /// 排版期只用到「盒子多大」，所以这一格**不影响排版**；绘制期拿它决定「图按哪一块区域
 /// 采样进这个盒」——`cover` 要裁、`contain` 要留底、`fill` 拉伸。
 ///
-/// 以前这里一条都不认：修图书里常见的 `img { width: 100%; object-fit: cover }` 会把一张
-/// 扁图画成拉长的样子（《基督山伯爵》699 MB 那本 660 个元素写了 `contain`）。
+/// 从前一条都不认：`img { width: 100%; object-fit: cover }` 会把扁图画成拉长的样子。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ObjectFit {
     /// 拉伸填满，不管比例。CSS 初值。
@@ -670,6 +669,9 @@ pub struct ComputedStyle {
     /// `text-decoration-style` / `-webkit-text-decoration-style` 与 `text-decoration-color`。不继承。
     pub decoration_style: DecorationStyle,
     pub decoration_color: Option<Color>,
+    /// `text-decoration-thickness` / `text-underline-offset`：厚度与下划线偏移（px）。不继承。
+    pub decoration_thickness: Option<f32>,
+    pub decoration_underline_offset: Option<f32>,
     /// `text-emphasis` 一族：着重号形状、颜色与位置。CSS 可继承。
     pub text_emphasis: EmphasisStyle,
     pub text_emphasis_color: Option<Color>,
@@ -830,18 +832,9 @@ pub struct ComputedStyle {
     pub underline: bool,
     pub line_through: bool,
     pub overline: bool,
-    /// 这一格在不在一条 `<a href>` 里。**不是 CSS 属性**，是 DOM 的事实：书面样式表给不给链接
-    /// 上色是作者的事，而「链接看着得像链接」是阅读器的事。
-    ///
-    /// 为什么需要这一格：出版工具的目录页几乎都不写链接色 —— 本机那本基督山伯爵的目录页是
-    /// 38 条 `<a class="calibre1">`，而 `stylesheet.css` 全文（2678 字节）一个 `color` 都没有，
-    /// `.calibre1` 写的还是 `text-decoration: none`。于是目录项与正文逐字同色同饰，读者看不出
-    /// 那是一栏可以点的东西。UA 那一档（`css/ua.rs` 的 `a`）当年只落下划线、把颜色「留给以后
-    /// 按主题着墨」，这一格就是那个着墨的入口：`color` 仍是 `None`（作者没写），由绘制层换成
-    /// **当前主题**的链接色，而不是在引擎里嵌一个十六进制数。
-    ///
-    /// 走继承传播（`inherit_from` 里那一行）：子元素与其中的文本都算在链接里，与 CSS 装饰线
-    /// 向后代传播同理。作者写了 `color` 时它照旧赢 —— 这一格只在 `color == None` 时才有话语权。
+    /// 这一格在不在一条 `<a href>` 里。**不是 CSS 属性**，是 DOM 的事实：目录页常常
+    /// 不写链接色，而「链接看着得像链接」是阅读器的事。`color == None` 时绘制层换成
+    /// 当前主题的链接色；作者写了 `color` 就照旧赢。走继承传播，与装饰线向后代传播同理。
     pub link: bool,
     /// `cursor`：指针形状（可继承）。只被界面层消费 —— 它不改版面，也不改绘制，
     /// 只改「指针停在字上时该长什么样」。
@@ -864,6 +857,8 @@ pub struct ComputedStyle {
     pub max_height: Option<Length>,
     /// `object-fit`：替换元素（图片）在盒里怎么摆。不继承。
     pub object_fit: ObjectFit,
+    /// `object-position`：图在盒内的对齐点，语法与 `background-position` 同。初值居中。
+    pub object_position: BackgroundPosition,
     /// 出血边（多看的 `duokan-bleed`）。不继承：它说的是**这一张图**怎么铺。
     pub bleed: Bleed,
     /// `box-sizing`：上面那六格的数含不含边框与内边距。不继承（CSS 规定）。
@@ -984,6 +979,8 @@ impl Default for ComputedStyle {
             white_space: WhiteSpace::default(),
             decoration_style: DecorationStyle::default(),
             decoration_color: None,
+            decoration_thickness: None,
+            decoration_underline_offset: None,
             text_emphasis: EmphasisStyle::default(),
             text_emphasis_color: None,
             text_emphasis_position: EmphasisPosition::default(),
@@ -1050,6 +1047,7 @@ impl Default for ComputedStyle {
             min_height: None,
             max_height: None,
             object_fit: ObjectFit::default(),
+            object_position: BackgroundPosition::center(),
             bleed: Bleed::NONE,
             box_sizing: BoxSizing::default(),
             break_before: BreakWhen::Auto,
@@ -1194,6 +1192,8 @@ impl std::hash::Hash for ComputedStyle {
         self.white_space.hash(h);
         (self.decoration_style as u8).hash(h);
         self.decoration_color.hash(h);
+        self.decoration_thickness.map(f32::to_bits).hash(h);
+        self.decoration_underline_offset.map(f32::to_bits).hash(h);
         (self.text_emphasis as u8).hash(h);
         self.text_emphasis_color.hash(h);
         (self.text_emphasis_position as u8).hash(h);
@@ -1347,6 +1347,7 @@ impl std::hash::Hash for ComputedStyle {
         opt_len(&self.min_height, h);
         opt_len(&self.max_height, h);
         self.object_fit.hash(h);
+        self.object_position.hash_style(h);
         self.bleed.hash(h);
         self.box_sizing.hash(h);
         self.border_collapse.hash(h);
@@ -1467,9 +1468,8 @@ impl StyledDom {
 }
 
 /// 一份 `style="…"` 文本 → 声明列表，用的就是层叠内部那**同一个**解析（含按本章目录
-/// 折算 `url(...)` 那一步）。抬到公开面只为一件事：缺口量具从前只遍历样式表规则，
-/// 元素上写的内联声明一条也没进那台秤，而哈利波特那七张册扉页的底图恰恰全部写在
-/// 内联里 —— 量具漏计一个形状，比引擎少接一个属性更坏。
+/// 折算 `url(...)` 那一步）。抬到公开面只为让缺口量具看到内联声明 —— 从前它只遍历
+/// 样式表规则，而哈利波特那七张册扉页的底图全写在内联里。
 pub fn inline_declarations(text: &str, base_dir: &str) -> Vec<Declaration> {
     parse_inline_style(text, base_dir)
 }

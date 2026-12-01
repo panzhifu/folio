@@ -46,6 +46,9 @@ pub struct RowUnit {
     /// `text-decoration-style` / `text-decoration-color`：形状与颜色。
     pub decoration_style: DecorationStyle,
     pub decoration_color: Option<Color>,
+    /// `text-decoration-thickness` / `text-underline-offset`（px，`None` = 默认 1px / 默认落点）。
+    pub decoration_thickness: Option<f32>,
+    pub decoration_underline_offset: Option<f32>,
     /// `text-shadow` 与 `letter-spacing` 一样，是**逐 run** 的：CSS 里它可继承，
     /// 所以通常在块上写一次，但一条子元素的声明要能盖掉它。绘制层拿它画偏移副本。
     pub text_shadows: Arc<[TextShadow]>,

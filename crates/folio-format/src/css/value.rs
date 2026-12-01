@@ -115,20 +115,9 @@ pub(super) fn parse_clear(value: &str) -> Option<Clear> {
 
 /// `break-before` / `break-after` 的取值。
 ///
-/// `recto` / `verso` / `avoid-column` 这些变体一期不认：按不支持计数，而不是悄悄
-/// 当成 `auto` —— 后者会让作者写的意图静默消失，比不认识更难查。
-///
-/// `avoid` 也从这一条表里划掉，理由与上面几条不同，值得单独记：它从前被解成
-/// [`BreakWhen`] 的一个变体存进 `ComputedStyle`，于是 `examples/css-gap` 报 `Applied`
-/// （「这条接住了」），而排版层从来没有一处读它 —— `BreakWhen::is_forced` 明写
-/// 「`Avoid` 不是强制断」，`layout::fragment` 除了 `is_forced` 与 `parity` 没有第三个
-/// 消费者。那是把「没做」记成「做了」，与 `background-clip` / `background-origin`
-/// 留在 `KNOWN_UNIMPLEMENTED` 而不是在 `apply` 里返回 `true` 同一个理由。
-/// 本机四本书（哈利·波特 294607 条、斗战狂潮 708826 条、蛇结 4963 条、合成书 31 条）
-/// 里 `break-before: avoid` 与 `break-after: avoid` 各 **0 处**，所以这一改动不会
-/// 让任何一本真书的落差数变坏；它只让那张表说实话。
-/// 注意 `break-inside: avoid` 是**另一条路**，它落在 `ComputedStyle::break_inside_avoid`
-/// 那个布尔上并真被分片器读，不受这里影响。
+/// `recto` / `verso` / `avoid-column` 与 `avoid` 都按不支持计数，不悄悄当成 `auto`：
+/// `avoid` 从前被记成 `Applied` 却没有任何消费者，那是把「没做」记成「做了」。
+/// `break-inside: avoid` 是另一条路，落在 `break_inside_avoid` 上并被分片器读。
 pub(super) fn parse_break_when(value: &str) -> Option<BreakWhen> {
     match value.to_ascii_lowercase().as_str() {
         "auto" => Some(BreakWhen::Auto),
@@ -226,27 +215,29 @@ pub(super) fn parse_baseline_shift(
     }
 }
 
-/// `text-decoration` / `text-decoration-line` → `(下划线, 删除线, 上划线)`。
-///
-/// 简写在 CSS 里还能带线型与颜色（`underline wavy #f00`）。那些 token **认得但不改变
-/// 画法**：一期一律按当前文字颜色画 1px 实线。`blink` 整条不接 —— 静态阅读器没有
-/// 闪烁的时序契约，画不出来就不该在统计里显示成「接住了」。
-pub(super) fn parse_decoration(value: &str) -> Option<(bool, bool, bool)> {
-    let mut underline = false;
-    let mut through = false;
-    let mut overline = false;
+/// `text-decoration` / `text-decoration-line` → `(下划线, 删除线, 上划线, 厚度)`。
+/// 线型与颜色由调用方另读；`blink` 整条不接 —— 静态阅读器没有闪烁的时序契约。
+pub(super) fn parse_decoration(value: &str, font_size: f32, root_px: f32) -> Option<(bool, bool, bool, Option<f32>)> {
+    let (mut underline, mut through, mut overline) = (false, false, false);
+    let mut thickness = None;
     for token in value.split_whitespace() {
-        match token.to_ascii_lowercase().as_str() {
+        let low = token.to_ascii_lowercase();
+        match low.as_str() {
             "underline" => underline = true,
             "line-through" => through = true,
             "overline" => overline = true,
-            "none" => return Some((false, false, false)),
+            "none" => return Some((false, false, false, None)),
             "blink" => return None,
-            // 线型、厚度、`from-font`：认得，画法不变。
-            "solid" | "double" | "dotted" | "dashed" | "wavy" | "thick" | "thin" | "from-font" => {}
+            "solid" | "double" | "dotted" | "dashed" | "wavy" | "auto" | "from-font" => {}
+            "thin" => thickness = Some(1.0),
+            "medium" => thickness = Some(2.0),
+            "thick" => thickness = Some(3.0),
             other => {
-                // 颜色可以，别的都不行 —— 猜一个作者没写的线型比丢掉这条更糟。
-                if parse_color(other).is_none() && !other.starts_with('#') {
+                // 长度/百分比是厚度；颜色可以；别的都不行 —— 猜一个作者没写的线型
+                // 比丢掉这条更糟。
+                if let Some(px) = decoration_length(other, font_size, root_px) {
+                    thickness = Some(px);
+                } else if parse_color(other).is_none() && !other.starts_with('#') {
                     return None;
                 }
             }
@@ -254,7 +245,16 @@ pub(super) fn parse_decoration(value: &str) -> Option<(bool, bool, bool)> {
     }
     // 空值（或只剩空白）不算接住：`text-decoration: ;` 那种写坏的声明要有痕迹。
     value.split_whitespace().next()?;
-    Some((underline, through, overline))
+    Some((underline, through, overline, thickness))
+}
+
+/// 装饰线的厚度/偏移长度：百分比相对 1em（CSS 的 `text-decoration-thickness` 口径）。
+pub(super) fn decoration_length(value: &str, font_size: f32, root_px: f32) -> Option<f32> {
+    if let Some(percent) = value.trim().strip_suffix('%') {
+        let n: f32 = percent.trim().parse().ok()?;
+        return Some(n / 100.0 * font_size);
+    }
+    length_px(value, font_size, root_px)
 }
 
 /// `font-family` 的值 → 候选链：逗号分组、去引号、丢空项，顺序就是作者的优先级。

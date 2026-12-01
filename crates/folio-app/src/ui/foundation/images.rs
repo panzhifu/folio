@@ -795,7 +795,11 @@ mod tests {
     //! 的字节里把格式猜出来。它错了不会报错，只会让书架上那张卡片永远画不出来，
     //! 所以按契约钉住：认得出的要给出图，认不出的要给 `None` 而不是「按 PNG 试一把」。
 
+    use super::ObjectFit;
     use crate::ui::foundation::images::{bgra_render_image, cover_image, grayscale_image_bytes};
+    use folio_core::content::format::css::computed::{
+        BackgroundAxis, BackgroundEdge, BackgroundPosition,
+    };
     use folio_core::layout::ImageProvider as _;
 
     /// 够 `with_guessed_format` 探测的一段 PNG 头。
@@ -810,6 +814,25 @@ mod tests {
     fn recognised_cover_bytes_become_a_drawable_image() {
         assert!(cover_image(PNG).is_some(), "PNG 封面要能画");
         assert!(cover_image(JPEG).is_some(), "JPEG 封面要能画");
+    }
+
+    /// `object-position` 把采样框从居中挪到指定边；百分比按「盒 − 图」的余量折。
+    #[test]
+    fn object_position_offsets_the_sampled_box() {
+        // 源 200×100 进 100×100 盒：contain 后 100×50，垂直余量 50。
+        let center = BackgroundPosition::center();
+        assert_eq!(
+            ObjectFit::Contain.placement(200.0, 100.0, 100.0, 100.0, center),
+            (0.0, 25.0, 100.0, 50.0)
+        );
+        let bottom = BackgroundPosition {
+            x: BackgroundAxis::Edge(BackgroundEdge::Center, None),
+            y: BackgroundAxis::Edge(BackgroundEdge::End, None),
+        };
+        assert_eq!(
+            ObjectFit::Contain.placement(200.0, 100.0, 100.0, 100.0, bottom).1,
+            50.0
+        );
     }
 
     /// 认不出格式时给 `None`。
@@ -1290,65 +1313,5 @@ mod tests {
     }
 }
 
-/// 一张图在它的盒里怎么摆（CSS 的 `object-fit`），绘制那一层用。
-///
-/// 与 `folio_core::content::format::css::computed::ObjectFit` 一一对应。在这里再落一份
-/// 是为了让绘制层不必透过 `folio_core` 的 CSS 模块去取名 —— 那是排版内部的面，界面这一侧
-/// 只该拿到「怎么画」这一格。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ObjectFit {
-    /// 拉伸填满，不管比例。CSS 初值，也是「以前直接画满盒」的行为。
-    #[default]
-    Fill,
-    /// 保比例缩到盒内，留底。
-    Contain,
-    /// 保比例铺满盒，超出裁掉。
-    Cover,
-    /// 原尺寸，超出裁掉。
-    None,
-    /// `cover` 与 `contain` 里更小的那一个（不放大）。
-    ScaleDown,
-}
-
-impl From<folio_core::content::format::css::computed::ObjectFit> for ObjectFit {
-    fn from(fit: folio_core::content::format::css::computed::ObjectFit) -> Self {
-        use folio_core::content::format::css::computed::ObjectFit as Core;
-        match fit {
-            Core::Fill => Self::Fill,
-            Core::Contain => Self::Contain,
-            Core::Cover => Self::Cover,
-            Core::None => Self::None,
-            Core::ScaleDown => Self::ScaleDown,
-        }
-    }
-}
-
-impl ObjectFit {
-    /// 把源图（`src_w × src_h`）按这一档摆进 `box_w × box_h` 的盒里，返回要画的矩形
-    /// 相对于盒的偏移与尺寸。
-    ///
-    /// `Fill` 直接铺满；`Contain` 保比例缩到能放下、居中；`Cover` 保比例铺满、居中后
-    /// **超出盒的那一圈由调用方裁**；`None` 原尺寸居中；`ScaleDown` 是 `None` 与
-    /// `Contain` 里不放大、只缩小的那一档。
-    ///
-    /// 源图尺寸拿不到（0）时全部退回铺满 —— 与「以前怎么画」等价，不会把图画成 0 大。
-    pub fn placement(self, src_w: f32, src_h: f32, box_w: f32, box_h: f32) -> (f32, f32, f32, f32) {
-        let fill = (0.0, 0.0, box_w, box_h);
-        if src_w <= 0.0 || src_h <= 0.0 || box_w <= 0.0 || box_h <= 0.0 {
-            return fill;
-        }
-        let contain = (box_w / src_w).min(box_h / src_h);
-        let cover = (box_w / src_w).max(box_h / src_h);
-        let (w, h) = match self {
-            Self::Fill => (box_w, box_h),
-            Self::Contain => (src_w * contain, src_h * contain),
-            Self::Cover => (src_w * cover, src_h * cover),
-            Self::None => (src_w, src_h),
-            Self::ScaleDown => {
-                let scale = contain.min(1.0);
-                (src_w * scale, src_h * scale)
-            }
-        };
-        ((box_w - w) / 2.0, (box_h - h) / 2.0, w, h)
-    }
-}
+mod fit;
+pub use fit::ObjectFit;

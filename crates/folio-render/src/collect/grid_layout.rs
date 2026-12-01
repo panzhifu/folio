@@ -6,8 +6,8 @@
 
 mod rows;
 
-use super::{AlignItems, Ctx, Display, NodeId, Positioning, definite};
-use folio_format::css::computed::{GridTrack, JustifySelf};
+use super::{Ctx, Display, NodeId, Positioning, definite};
+use folio_format::css::computed::{AlignItems, GridTrack, JustifySelf};
 use rows::{Span, auto_row_sizes, row_offsets, solve_rows, span_height};
 
 impl<'a> Ctx<'a> {

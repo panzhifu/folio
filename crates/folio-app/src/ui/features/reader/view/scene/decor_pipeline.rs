@@ -116,6 +116,7 @@ fn place_column_rules(
             outline: None,
             backdrop_blur: None,
             clip: None,
+            opacity: 1.0,
         });
     }
     out
@@ -303,6 +304,7 @@ pub(in crate::ui::features::reader) fn place_decorations(
             clip: seed
                 .clip
                 .map(|rect| screen_clip(rect, origin_y, vertical, slide, x, top)),
+            opacity: seed.paint_opacity,
         });
     }
     out.extend(place_column_rules(

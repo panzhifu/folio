@@ -39,6 +39,17 @@ pub(super) fn apply(
         "font-feature-settings" => {
             set_features(&mut style.font_features, parse_font_features(value))
         }
+        "font-variant-numeric" => {
+            merge_features(&mut style.font_features, parse_font_variant_numeric(value))
+        }
+        "font-variant-ligatures" => merge_features(
+            &mut style.font_features,
+            parse_font_variant_ligatures(value),
+        ),
+        "font-variant-east-asian" => merge_features(
+            &mut style.font_features,
+            parse_font_variant_east_asian(value),
+        ),
         "text-rendering" => set(&mut style.text_rendering, parse_text_rendering(value)),
         "-webkit-font-smoothing" => set(&mut style.font_smoothing, parse_font_smoothing(value)),
         "column-fill" => set(&mut style.column_fill, parse_column_fill(value)),
@@ -68,6 +79,197 @@ pub(super) fn set_features(
         }
         None => false,
     }
+}
+
+/// `font-variant-*` 长写并进特性表：同标签后写覆盖，原表其余项保留。
+fn merge_features(
+    slot: &mut std::sync::Arc<[(String, u32)]>,
+    list: Option<Vec<(String, u32)>>,
+) -> bool {
+    let Some(list) = list else {
+        return false;
+    };
+    let mut merged = slot.to_vec();
+    for (tag, value) in list {
+        if let Some(existing) = merged
+            .iter_mut()
+            .find(|(old, _)| old.eq_ignore_ascii_case(&tag))
+        {
+            existing.1 = value;
+        } else {
+            merged.push((tag, value));
+        }
+    }
+    *slot = merged.into();
+    true
+}
+
+/// 一条 `font-variant-*` 长写：空格分隔的关键字各映射成一组 OpenType 标签。
+///
+/// `normal` 只能单独出现，表示这一族全部回到初值；`normal_values` 就是那一组初值。
+/// 词表外的写法整条判不认识，与 `font-feature-settings` 同一口径。
+fn variant_tags(
+    value: &str,
+    normal_values: &[(&str, u32)],
+    table: &[(&str, &[(&str, u32)])],
+) -> Option<Vec<(String, u32)>> {
+    let tokens: Vec<String> = value
+        .split_whitespace()
+        .map(|token| token.to_ascii_lowercase())
+        .collect();
+    if tokens.is_empty() {
+        return None;
+    }
+    if tokens.len() == 1 && tokens[0] == "normal" {
+        return Some(
+            normal_values
+                .iter()
+                .map(|(tag, value)| (tag.to_string(), *value))
+                .collect(),
+        );
+    }
+    let mut out = Vec::new();
+    for token in tokens {
+        let (_, tags) = table.iter().find(|(keyword, _)| *keyword == token)?;
+        out.extend(tags.iter().map(|(tag, value)| (tag.to_string(), *value)));
+    }
+    Some(out)
+}
+
+/// `font-variant-numeric`：`lnum/onum`、`pnum/tnum`、`frac/afrc` 各成一对，后者写时关前者。
+fn parse_font_variant_numeric(value: &str) -> Option<Vec<(String, u32)>> {
+    const NORMAL: &[(&str, u32)] = &[
+        ("lnum", 0),
+        ("onum", 0),
+        ("pnum", 0),
+        ("tnum", 0),
+        ("frac", 0),
+        ("afrc", 0),
+        ("ordn", 0),
+        ("zero", 0),
+    ];
+    const TABLE: &[(&str, &[(&str, u32)])] = &[
+        ("lining-nums", &[("lnum", 1), ("onum", 0)]),
+        ("oldstyle-nums", &[("onum", 1), ("lnum", 0)]),
+        ("proportional-nums", &[("pnum", 1), ("tnum", 0)]),
+        ("tabular-nums", &[("tnum", 1), ("pnum", 0)]),
+        ("diagonal-fractions", &[("frac", 1), ("afrc", 0)]),
+        ("stacked-fractions", &[("afrc", 1), ("frac", 0)]),
+        ("ordinal", &[("ordn", 1)]),
+        ("slashed-zero", &[("zero", 1)]),
+    ];
+    variant_tags(value, NORMAL, TABLE)
+}
+
+/// `font-variant-ligatures`：`normal` 回到 liga/calt 开、dlig/hlig 关；`none` 全关。
+fn parse_font_variant_ligatures(value: &str) -> Option<Vec<(String, u32)>> {
+    const NORMAL: &[(&str, u32)] = &[("liga", 1), ("calt", 1), ("dlig", 0), ("hlig", 0)];
+    const TABLE: &[(&str, &[(&str, u32)])] = &[
+        ("common-ligatures", &[("liga", 1)]),
+        ("no-common-ligatures", &[("liga", 0)]),
+        ("discretionary-ligatures", &[("dlig", 1)]),
+        ("no-discretionary-ligatures", &[("dlig", 0)]),
+        ("historical-ligatures", &[("hlig", 1)]),
+        ("no-historical-ligatures", &[("hlig", 0)]),
+        ("contextual", &[("calt", 1)]),
+        ("no-contextual", &[("calt", 0)]),
+    ];
+    if value.trim().eq_ignore_ascii_case("none") {
+        return Some(
+            [("liga", 0), ("calt", 0), ("dlig", 0), ("hlig", 0)]
+                .into_iter()
+                .map(|(tag, value)| (tag.to_string(), value))
+                .collect(),
+        );
+    }
+    variant_tags(value, NORMAL, TABLE)
+}
+
+/// `font-variant-east-asian`：字形变体六选一，`full-width` / `proportional-width` / `ruby` 另计。
+fn parse_font_variant_east_asian(value: &str) -> Option<Vec<(String, u32)>> {
+    const NORMAL: &[(&str, u32)] = &[
+        ("jp78", 0),
+        ("jp83", 0),
+        ("jp90", 0),
+        ("jp04", 0),
+        ("smpl", 0),
+        ("trad", 0),
+        ("fwid", 0),
+        ("pwid", 0),
+        ("ruby", 0),
+    ];
+    const TABLE: &[(&str, &[(&str, u32)])] = &[
+        (
+            "jis78",
+            &[
+                ("jp78", 1),
+                ("jp83", 0),
+                ("jp90", 0),
+                ("jp04", 0),
+                ("smpl", 0),
+                ("trad", 0),
+            ],
+        ),
+        (
+            "jis83",
+            &[
+                ("jp78", 0),
+                ("jp83", 1),
+                ("jp90", 0),
+                ("jp04", 0),
+                ("smpl", 0),
+                ("trad", 0),
+            ],
+        ),
+        (
+            "jis90",
+            &[
+                ("jp78", 0),
+                ("jp83", 0),
+                ("jp90", 1),
+                ("jp04", 0),
+                ("smpl", 0),
+                ("trad", 0),
+            ],
+        ),
+        (
+            "jis04",
+            &[
+                ("jp78", 0),
+                ("jp83", 0),
+                ("jp90", 0),
+                ("jp04", 1),
+                ("smpl", 0),
+                ("trad", 0),
+            ],
+        ),
+        (
+            "simplified",
+            &[
+                ("jp78", 0),
+                ("jp83", 0),
+                ("jp90", 0),
+                ("jp04", 0),
+                ("smpl", 1),
+                ("trad", 0),
+            ],
+        ),
+        (
+            "traditional",
+            &[
+                ("jp78", 0),
+                ("jp83", 0),
+                ("jp90", 0),
+                ("jp04", 0),
+                ("smpl", 0),
+                ("trad", 1),
+            ],
+        ),
+        ("full-width", &[("fwid", 1), ("pwid", 0)]),
+        ("proportional-width", &[("pwid", 1), ("fwid", 0)]),
+        ("ruby", &[("ruby", 1)]),
+    ];
+    variant_tags(value, NORMAL, TABLE)
 }
 
 /// `font-stretch`：关键字按档收，百分比按 CSS 的关键字边界就近折档。

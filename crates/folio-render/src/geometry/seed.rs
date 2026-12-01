@@ -78,6 +78,8 @@ pub struct DecorSeed {
     /// 祖先 `overflow: hidden|clip` 给这一块的裁剪框（章内物理坐标）。
     /// `None` = 不在任何 overflow 祖先里；块自己的 `overflow` 不裁自己的边框与底色。
     pub clip: Option<crate::ClipRect>,
+    /// 祖先与本块 `opacity` 的乘积：底色、边框、阴影、轮廓与背景图都按它降 alpha。
+    pub paint_opacity: f32,
 }
 
 impl DecorSeed {

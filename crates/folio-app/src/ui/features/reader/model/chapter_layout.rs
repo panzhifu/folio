@@ -122,13 +122,8 @@ impl ChapterArtifacts {
 /// 重排只在**排版输入真的变了**之后发生，而「真的变了」只有一个判据：
 /// [`LayoutKey`](folio_core::layout::LayoutKey) 这把键换了。所以逐帧调用
 /// [`Document::ensure_viewport`] 是安全的：滚动、点击、别的窗口改标题都不触发重算。
-/// 过去这里有三套各自数「变了没有」的手搓键（`generation`、`applied` 那个元组、
-/// `fragmented` 那个五元组），同一个失效问题在三处各答一遍；键统一之后，切片那一级
-/// 只需再回答「我这把键配的那片高」—— 连续滚动 / 分页 / 双页对开三种模式在核心层
-/// 是同一套代码，差别只有片高与栏数两个数。
 pub struct Document {
-    /// 这一章正文的来路。`Arc` 是因为它随作业搬进后台线程，而界面这一份还要留着
-    /// 下次重投时再搬一遍 —— 从前这里是一段 `String`，每次提交作业都要整章克隆一份。
+    /// 这一章正文的来路。`Arc` 让它随作业搬进后台线程，界面这一份留着下次重投。
     source: Arc<ChapterSource>,
     /// 这一章的身份（[`ChapterSource::identity`]），换章时算一次存下来。
     ///
@@ -137,9 +132,8 @@ pub struct Document {
     chapter: u64,
     /// 键里那两格**与帧无关**的输入哈希（作者样式表 + 读者偏好），建章时算一次。
     ///
-    /// 从前这里存的是 `author_css: String`，而它存在的唯一理由就是每帧给它算一次哈希 ——
-    /// 现在存算好的那两个数，原文就不必留着了（解析出来的规则在 [`Self::rules`] 里，
-    /// 章内 `<style>` 由作业解析 DOM 时就地收，见 `folio_core::content::format::css::chapter_style_rules`）。
+    /// 存的是算好的两个数，原文不必留：解析出的规则在 [`Self::rules`] 里，章内 `<style>`
+    /// 由作业解析 DOM 时就地收（见 `folio_core::content::format::css::chapter_style_rules`）。
     ///
     /// `prefs` 那一格也在里面，所以 [`Self::set_prefs`] 是它唯一的重算时机。
     inputs: LayoutInputs,
@@ -239,8 +233,7 @@ pub struct Document {
     ///
     /// 为什么懒建：折它要走一遍整章的行、每行逐片段问一次 `TextMap`，而用得到它的只有
     /// 批注回显与「字符偏移 → 行/像素」那几条查询。一本没划过字的书一分钱不必付。
-    /// 为什么只折一次：那两条查询从前**每问一次走一遍整章**，一章 25 条批注实测
-    /// 每帧 +1.7–2.2 ms。
+    /// 为什么只折一次：从前那两条查询每问一次走一遍整章（一章 25 条批注每帧 +1.7–2.2 ms）。
     ///
     /// 失效只挂 [`Document::drop_fragments`]：行号与字符区间都只在同一份排版里作数。
     char_lines: RefCell<Option<Rc<CharLines>>>,
@@ -255,9 +248,8 @@ const SHAPED_TABLE_CAP: usize = 4096;
 
 /// 一行里的一个片段，值全是**章内局部量**——这是「行单元表」的一格。
 ///
-/// 为什么要有这张表：`Scene::build` 从前每帧都从 `BlockBox::text` 现切一个 `SharedString`
-/// （一次堆拷贝）再逐片段累加 x，于是「滚回走过的地方」也要把满屏的片段重新物化一遍
-/// （实测一屏 62 个）。物化一次就存一次，之后每帧只加三个平移数。
+/// 为什么要有这张表：从前 `Scene::build` 每帧从 `BlockBox::text` 现切 `SharedString`
+/// 再逐片段累加 x（一屏 62 个）。物化一次就存一次，之后每帧只加三个平移数。
 ///
 /// **文本与图片两种片段都在这里**，因为 x 只能有一个来源：要是图片还留在每帧的片段走里，
 /// 「表里算的 x」与「走里累加的 x」就是两个真相，漏改一侧就是断行与绘制错位。
@@ -298,6 +290,10 @@ pub struct RowImage {
     pub fit: crate::ui::foundation::images::ObjectFit,
     /// `visibility: hidden|collapse`：图片仍占位，绘制时整张跳过。
     pub hidden: bool,
+    /// 祖先与本图 `opacity` 的乘积：绘制时整张按它降 alpha。
+    pub opacity: f32,
+    /// `object-position`：图在盒内的对齐点。
+    pub position: folio_core::content::format::css::computed::BackgroundPosition,
 }
 
 /// 屏幕尺寸的量化：与 [`quantize_px`] 同一把尺（1 px 一格），只是落到整数上。
@@ -367,8 +363,7 @@ struct TypesetInput {
     /// 与键里的 `width` 必须同批决定（横排喂栏宽、竖排喂列长）——
     /// 见 `folio_core::layout::LayoutOptions::allow_vertical`。
     allow_vertical: bool,
-    /// 这一章正文的来路。`Arc` 克隆，不是整章文本克隆 —— 界面每投一次作业从前都要
-    /// `self.source.clone()` 搬一整章过去，现在搬的是一个引用计数。
+    /// 这一章正文的来路。`Arc` 克隆只加引用计数，不再搬整章文本。
     source: Arc<ChapterSource>,
     /// 界面手上那份解析产物。它的内容哈希与本趟取到的正文对得上就直接用，对不上才
     /// 重新解析 ——「改一次字号不许重解析」那条计数断言
@@ -534,10 +529,9 @@ fn narrowed_lines(char_lines: Option<Range<usize>>, band: Range<usize>) -> Range
 
 /// 把一本书的作者样式表解析成一份**可以共享**的规则表。
 ///
-/// 为什么要单独一个函数并数进计数器：那一整本 CSS 对每一章配的都是同一份规则，
-/// 而从前 `Document::with_source` 每建一章就重解析一遍 —— 2026-10-15 真机拆开量到
-/// **每进一章 1.5–1.9 ms**（《未来简史》23.6 KB / 323 条规则，`RuleSet::parse` 自己
-/// 占 1.16 ms，release），跳一次章一次铺 4 章就是 7 ms 落在 UI 线程的一帧里。
+/// 为什么要单独一个函数并数进计数器：整本 CSS 每章共用同一份规则，而从前每建一章就重解析
+/// 一遍 —— 2026-10-15 真机量到每进一章 1.5–1.9 ms（《未来简史》23.6 KB / 323 条规则，
+/// `RuleSet::parse` 自己占 1.16 ms，release），跳一次章铺 4 章就是 7 ms 落在 UI 线程里。
 /// `Book` 开书时调一次、把结果递给每一章；`Metric::RuleSetParses` 钉的就是
 /// 「一本书 1 次，滚动 / 跳章 / 改偏好都不涨」。
 pub fn author_rules(css: &str) -> Arc<RuleSet> {
@@ -977,6 +971,8 @@ impl Document {
                             overline: run.style.overline,
                             decoration_style: run.style.decoration_style,
                             decoration_color: run.style.decoration_color,
+                            decoration_thickness: run.style.decoration_thickness,
+                            decoration_underline_offset: run.style.decoration_underline_offset,
                             text_shadows: run.style.text_shadows.clone(),
                             text_stroke: run.style.text_stroke,
                             color: run.style.color,
@@ -1008,6 +1004,8 @@ impl Document {
                         node: placed.node,
                         fit: placed.fit.into(),
                         hidden: placed.hidden,
+                        opacity: placed.opacity,
+                        position: placed.position,
                     }));
                     x += placed.advance;
                 }
@@ -1028,6 +1026,8 @@ impl Document {
                             overline: false,
                             decoration_style: marker.style.decoration_style,
                             decoration_color: None,
+                            decoration_thickness: marker.style.decoration_thickness,
+                            decoration_underline_offset: marker.style.decoration_underline_offset,
                             text_shadows: marker.style.text_shadows.clone(),
                             text_stroke: marker.style.text_stroke,
                             color: marker.style.color,

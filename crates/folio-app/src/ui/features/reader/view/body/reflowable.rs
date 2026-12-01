@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use folio_core::PageTurn;
-use folio_core::content::format::css::computed::BackgroundSize;
+use folio_core::content::format::css::computed::{BackgroundPosition, BackgroundSize};
 use folio_core::layout::fragment::column_offset;
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, EntityId, InteractiveElement as _, IntoElement,
@@ -263,11 +263,10 @@ impl ReaderSession {
         // `Viewport.viewport_height` 只当排版的 `page_height` 用（切片高是 0，
         // 不参与），而它决定「整章只有一张图」那一档把章撑到多高。
         //
-        // 从前这里是「纸高」= 窗高 − `reserve.height`（状态栏 + 手势条），
-        // 理由是背板也按同一个数铺。但背板是**出血图**：它要盖住状态栏与手势条
-        // （`bare_bands` 已经把读数带让开），盒子却是安全区以内那一条 —— 而挑图
-        // 与 `cover/contain` 又都按**整窗**比例算。`cover` 按宽放大之后图比盒子
-        // 高出 `reserve.height`，`background-position: center` 于是上下各裁一半：
+        // 从前按「纸高」= 窗高 − `reserve.height`（状态栏 + 手势条）算，背板也按同一个数铺；
+        // 但背板是**出血图**：它要盖住状态栏与手势条（`bare_bands` 已让开读数带），盒子却
+        // 在安全区以内 —— 挑图与 `cover/contain` 又都按**整窗**比例算，`cover` 按宽放大后
+        // 图比盒子高出 `reserve.height`，`background-position: center` 上下各裁一半：
         // 封面顶部被切掉约半个状态栏那么高（读者报的「封面上面被裁切一部分」）。
         //
         // 盒子、挑图、`cover/contain` 判定三处从此同一个数（整窗），封面
@@ -376,11 +375,10 @@ impl ReaderSession {
         // `content_top` —— 上一章的正文现在也不会漏进这一格（章高把它算进去了），
         // 让开只会让两张满版图之间空出一条缝（读者报的「图片之间有间隙」）。
         let art_top = |base: f32| base - painted_y;
-        // 图高：章盒与「整窗 + 页眉带」里矮的那个。整页画那一档的盒子正好是
-        // 这个数（排版侧撑到整窗，盒子再加 `content_top`），两张满版图于是首尾
-        // 相接；比屏还高的插图章只铺一屏多一点，不溢进下一章。这两个数从前
-        // 都按整窗取，与「章盒里还有一截页眉」差着一个 `content_top` —— 章的
-        // 正文被算进链里之后，铺贴这一侧才跟着对齐。
+        // 图高：章盒与「整窗 + 页眉带」里矮的那个。整页画那一档的盒子正好是这个数
+        // （排版侧撑到整窗，盒子再加 `content_top`），两张满版图首尾相接；比屏还高的
+        // 插图章只铺一屏多一点。这两个数从前都按整窗取，与「章盒里还有一截页眉」差着
+        // 一个 `content_top` —— 章的正文被算进链里之后，铺贴这一侧才跟着对齐。
         let art_h = |height: f32| height.min(window_h + content_top);
         // 邻章先画、**锚章最后画**：每张背板都盖住自己这一格，后画的会压住
         // 前一张的下半截。锚章最后入树，它这一屏的底图才压得住下一章从章首
@@ -1951,6 +1949,8 @@ fn paint_picture_page(
             height: page_h,
             image,
             footnote: None,
+            opacity: 1.0,
+            position: BackgroundPosition::center(),
             fit,
             // 这一张是「铺满这一页的整页图」，不是哪一叠里的一张。
             stack: None,

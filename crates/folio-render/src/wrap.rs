@@ -5,16 +5,17 @@ use std::sync::Arc;
 
 use super::collect::{Collected, DEFAULT_STYLE, IMAGE_GLYPH, ImageAtom, Piece};
 use super::combine_groups;
-use super::font::{FontKey, RunStyle, StyleArena, StyleRef, cjk_latin_gap};
+use super::font::{RunStyle, StyleArena, StyleRef, cjk_latin_gap};
 use super::geometry::{ImageRun, LineFragment, LineRun};
 use super::ports::{ImageProvider, Measure, image_size};
 use folio_format::css::computed::{
-    ComputedStyle, GeneratedContent, Hyphens, InlineVAlign, RubyPosition, StyledDom, WhiteSpace,
+    GeneratedContent, Hyphens, InlineVAlign, RubyPosition, StyledDom, WhiteSpace,
 };
 use folio_format::dom::{Dom, NodeId, NodeKind};
 
 mod combine;
 mod text_ops;
+mod vertical_align;
 use text_ops::{small_caps_upper, transform_text};
 
 /// `font-variant: small-caps` 的小写字号比例；整段乘这个数，不逐字分档。
@@ -224,6 +225,8 @@ impl LineAcc {
             baseline_shift: img.baseline_shift,
             fit: img.fit,
             hidden: img.hidden,
+            opacity: img.opacity,
+            position: img.position,
         }));
     }
 }
@@ -674,82 +677,6 @@ impl<'a> Collector<'a> {
         // `RunStyle` 都已经是一个定数。
         run.baseline_shift = self.effective_baseline_shift(node, computed);
         self.arena.intern(run)
-    }
-
-    /// 这一节点落在行里时相对基线的总位移（px，正数往上）。
-    ///
-    /// 文本节点的 `style` 是它所在元素的整份克隆：`baseline_shift` 那一格已经等于元素
-    /// 自己的位移，所以往上只加到元素的**祖先**；元素节点则从父级开始加。
-    /// `text-top` / `text-bottom` 先按父盒的字体上下沿折出一个自己的位移，再叠祖先。
-    fn effective_baseline_shift(&self, node: NodeId, style: &ComputedStyle) -> f32 {
-        let is_text = self.dom.get(node).kind != NodeKind::Element;
-        let mut shift = match style.inline_valign {
-            InlineVAlign::Baseline => style.baseline_shift,
-            InlineVAlign::TextTop | InlineVAlign::TextBottom => {
-                let (ascent, descent) =
-                    self.measure
-                        .font_extents("x", &FontKey::of(style), style.font_size);
-                self.inline_valign_shift(node, style, is_text, ascent, descent)
-            }
-        };
-        if is_text {
-            // 祖先链的第一个就是文本所在元素 —— 它的位移已经在 `style.baseline_shift` 里。
-            for ancestor in self.dom.ancestors(node).skip(1) {
-                shift += self
-                    .styles
-                    .get(ancestor)
-                    .map_or(0.0, |style| style.baseline_shift);
-            }
-        } else {
-            for ancestor in self.dom.ancestors(node) {
-                shift += self
-                    .styles
-                    .get(ancestor)
-                    .map_or(0.0, |style| style.baseline_shift);
-            }
-        }
-        shift
-    }
-
-    /// `vertical-align: text-top / text-bottom` 折成 px。
-    ///
-    /// 对齐的参照是**声明所在行内盒的父盒**：盒顶（`text-top`）贴父盒字体的顶，
-    /// 盒底（`text-bottom`）贴父盒字体的底。度量必须按真实字体量（中英混排时父盒声明的
-    /// 拉丁字体不等于汉字实际用的那张脸，同 `Measure::font_extents`）。
-    /// `own_ascent`/`own_descent` 由调用方给：文字是这段字的字体度量，图片是 `(高度, 0)`
-    /// （图片占满基线以上，与 CSS 替换盒同口径）。
-    fn inline_valign_shift(
-        &self,
-        node: NodeId,
-        style: &ComputedStyle,
-        is_text: bool,
-        own_ascent: f32,
-        own_descent: f32,
-    ) -> f32 {
-        let owner = if is_text {
-            self.dom.get(node).parent
-        } else {
-            Some(node)
-        };
-        let Some(owner) = owner else {
-            return 0.0;
-        };
-        let Some(reference) = self
-            .dom
-            .get(owner)
-            .parent
-            .and_then(|parent| self.styles.get(parent))
-        else {
-            return 0.0;
-        };
-        let parent = self
-            .measure
-            .font_extents("x", &FontKey::of(reference), reference.font_size);
-        match style.inline_valign {
-            InlineVAlign::TextTop => parent.0 - own_ascent,
-            InlineVAlign::TextBottom => own_descent - parent.1,
-            InlineVAlign::Baseline => 0.0,
-        }
     }
 
     /// 为新追加的 `text[start..]` 算每字符前进量，推进 `widths`。
@@ -1296,6 +1223,10 @@ impl<'a> Collector<'a> {
             InlineVAlign::TextTop | InlineVAlign::TextBottom => {
                 self.inline_valign_shift(node, style, false, h, 0.0)
             }
+            // 整行档位先按父盒字体盒折；`LineAcc` 收尾时按真实行顶/行底补正。
+            InlineVAlign::Top | InlineVAlign::Middle | InlineVAlign::Bottom => {
+                self.inline_valign_shift(node, style, false, h, 0.0)
+            }
         };
         for ancestor in self.dom.ancestors(node) {
             baseline_shift += self
@@ -1329,6 +1260,8 @@ impl<'a> Collector<'a> {
                 folio_format::css::computed::Visibility::Hidden
                     | folio_format::css::computed::Visibility::Collapse
             ),
+            opacity: style.paint_opacity,
+            position: style.object_position,
         });
         self.pending_space = false;
     }

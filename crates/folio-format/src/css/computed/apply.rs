@@ -2,6 +2,7 @@
 
 mod border;
 pub(super) mod boxes;
+mod decor;
 mod inherit;
 mod values;
 use border::apply_border;
@@ -188,10 +189,8 @@ pub(super) fn apply(
             }
             _ => false,
         },
-        // `duokan-text-indent` 是多看转换器写在我们标准属性**旁边**的副本：《哈利·波特》
-        // 全书 21 个规则块里它都与同一条规则的标准 `text-indent` 成对出现。收它不是为了
-        // 新行为，是让缺口量具不再把这 5,149 个元素报成落差 —— 那 91% 本来就是同一个数。
-        // 与已经收下的 `-webkit-hyphens` / `-epub-*` 同类。
+        // `duokan-text-indent` 是多看转换器写在标准 `text-indent` 旁边的副本，
+        // 收它是为了让缺口量具不再把同一个数报成落差（与 `-webkit-hyphens` 同类）。
         "text-indent" | "duokan-text-indent" => {
             set_edge(value, own, root_px, &mut style.text_indent)
         }
@@ -234,24 +233,23 @@ pub(super) fn apply(
         }
         // `vertical-align` 有两副面孔：关键字是**表格格**的贴边（这一格不继承），
         // 长度 / 百分比 / `super` / `sub` 是行内盒相对基线的位移（`baseline_shift`）。
-        // `text-top` / `text-bottom` 要对齐父盒的字体上下沿，层叠期拿不到那份度量，
-        // 所以只记关键字，排版层折成像素（见 `ComputedStyle::inline_valign`）。
+        // 行内五档只记关键字，折 px 在 `layout::wrap`（见 `ComputedStyle::inline_valign`）。
         "vertical-align" => match value.to_ascii_lowercase().as_str() {
             "top" => {
                 style.cell_valign = CellVAlign::Top;
-                style.inline_valign = InlineVAlign::Baseline;
+                style.inline_valign = InlineVAlign::Top;
                 style.baseline_shift = 0.0;
                 true
             }
             "middle" => {
                 style.cell_valign = CellVAlign::Middle;
-                style.inline_valign = InlineVAlign::Baseline;
+                style.inline_valign = InlineVAlign::Middle;
                 style.baseline_shift = 0.0;
                 true
             }
             "bottom" => {
                 style.cell_valign = CellVAlign::Bottom;
-                style.inline_valign = InlineVAlign::Baseline;
+                style.inline_valign = InlineVAlign::Bottom;
                 style.baseline_shift = 0.0;
                 true
             }
@@ -321,14 +319,13 @@ pub(super) fn apply(
                 _ => false,
             }
         }
-        // `-webkit-` 前缀那两条是同一个属性的旧拼法（Kindle 与多看导出时都写它）。读客那
-        // 几本书每个块上都写一遍 `-webkit-text-decoration: none`，不认它们等于把 660 个
-        // 元素记成「落差」。
+        // `-webkit-` 前缀那两条是同一个属性的旧拼法（Kindle 与多看导出时都写它），
+        // 不认它们会把整块 `-webkit-text-decoration: none` 记成「落差」。
         "text-decoration"
         | "text-decoration-line"
         | "-webkit-text-decoration"
-        | "-webkit-text-decoration-line" => match parse_decoration(value) {
-            Some((underline, line_through, overline)) => {
+        | "-webkit-text-decoration-line" => match parse_decoration(value, own, root_px) {
+            Some((underline, line_through, overline, thickness)) => {
                 style.underline = underline;
                 style.line_through = line_through;
                 style.overline = overline;
@@ -339,10 +336,11 @@ pub(super) fn apply(
                     "text-decoration" | "-webkit-text-decoration"
                 ) && (underline || line_through || overline)
                 {
-                    // 简写没写的部分按初值重置（`solid` / 跟字色），与 CSS 一致；
+                    // 简写没写的部分按初值重置（`solid` / 跟字色 / `auto` 厚度），与 CSS 一致；
                     // 不然前一条 `text-decoration-style: wavy` 会漏到这一条后面。
                     style.decoration_style = DecorationStyle::Solid;
                     style.decoration_color = None;
+                    style.decoration_thickness = thickness;
                     for token in value.split_whitespace() {
                         match token.to_ascii_lowercase().as_str() {
                             "double" => style.decoration_style = DecorationStyle::Double,
@@ -361,11 +359,16 @@ pub(super) fn apply(
             }
             None => false,
         },
+        "text-decoration-thickness" | "-webkit-text-decoration-thickness" => {
+            decor::thickness(style, value, own, root_px)
+        }
+        "text-underline-offset" | "-webkit-text-underline-offset" => {
+            decor::offset(style, value, own, root_px)
+        }
         "font" => apply_font_shorthand(style, parent, root_px, value),
         // `object-fit` 只影响绘制层怎么把图采样进盒里；排版期用它不到（盒由 `image_size` 定）。
-        // `duokan-bleed`：多看/掌阅的**出血**扩展，意思是「这张图铺到屏幕边、不要页边距」。
-        // 落成 [`ComputedStyle::bleed`]，由排版期按屏幕宽摆（与「大图铺满」同一套尺）；
-        // 词表可连写也可带空格。
+        // `duokan-bleed` 是多看/掌阅的**出血**扩展，落成 [`ComputedStyle::bleed`]，
+        // 由排版期按屏幕宽摆；词表可连写也可带空格。
         "duokan-bleed" => match parse_bleed(value) {
             Some(edge) => {
                 style.bleed = edge;
@@ -396,10 +399,8 @@ pub(super) fn apply(
             }
             _ => false,
         },
-        // `box-shadow: none` 是**初值**，认它等于什么都不做 —— 但「什么都不做」与「不认识」
-        // 在落差表上是两栏：读客那几本书在 664 个元素上写了一遍 `none`（还有 `-webkit-`
-        // 那份），不认就凭空多出 664 条「落差」。真阴影这一版不画（它不进 `ComputedStyle`），
-        // 所以非 `none` 的值判不认识，交给 [`super::KNOWN_UNIMPLEMENTED`] 之外的统计。
+        "object-position" => decor::object_position(style, value),
+        // `box-shadow: none` 是初值，认它等于什么都不做；非 `none` 判不认识（真阴影另有字段）。
         "box-shadow" | "-webkit-box-shadow" if value.trim().eq_ignore_ascii_case("none") => true,
         "break-before" | "page-break-before" | "-webkit-page-break-before" => {
             match parse_break_when(value) {
@@ -622,9 +623,8 @@ pub(super) fn apply(
                 None => false,
             }
         }
-        // `all: initial`：把**每一个**属性拉回初值（含继承来的那些）。
-        // 近似一处：我们的 `display` 初值是 `Block`（CSS 是 `inline`），`li` 会退回块、
-        // 浏览器会收掉标记。真书里这条只出现在页眉页脚重置里且紧跟 `display: block`，差不到屏上。
+        // `all: initial`：把**每一个**属性拉回初值（含继承来的那些）。`display` 的初值
+        // 我们取 `Block`（CSS 是 `inline`），真书里这条只出现在页眉页脚重置里。
         // `link` 不是 CSS 属性（是「这段在不在 `<a>` 里」），重置时留着。
         "all" if value.eq_ignore_ascii_case("initial") => {
             let link = style.link;

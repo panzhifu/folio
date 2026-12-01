@@ -168,6 +168,31 @@ fn grid_rows_beyond_the_template_are_implicit_auto() {
     );
 }
 
+/// 合成封面：三栏各占三分之一，丛书、书名、作者分别落在三栏起点。
+#[test]
+fn cover_page_three_columns_land_on_thirds() {
+    let (dom, laid) = typeset(
+        "<div class='cover'><div class='l'>丛书</div><div class='c'>书名</div><div class='r'>作者</div></div>",
+        ".cover { display: grid; grid-template-columns: 1fr 1fr 1fr; column-gap: 0 } .cover > div { margin: 0 }",
+        300.0,
+    );
+    let cover = find(&dom, "div");
+    let boxes = child_boxes(&dom, &laid, cover);
+    assert_eq!(boxes.len(), 3, "封面三栏各有一个盒子：{boxes:?}");
+    for (i, want_x) in [0.0, 100.0, 200.0].into_iter().enumerate() {
+        assert!(
+            (boxes[i].0 - want_x).abs() < 1.0,
+            "第 {} 栏起点应为 {want_x}：{boxes:?}",
+            i + 1
+        );
+        assert!(
+            (boxes[i].2 - 100.0).abs() < 1.0,
+            "第 {} 栏宽应为 100：{boxes:?}",
+            i + 1
+        );
+    }
+}
+
 /// 块级 grid 子项递归成内层网格：孙子按内层行/列落位。
 #[test]
 fn nested_grid_places_grandchildren_in_its_own_tracks() {

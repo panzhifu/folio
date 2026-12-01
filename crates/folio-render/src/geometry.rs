@@ -61,6 +61,10 @@ pub struct ImageRun {
     /// `visibility: hidden|collapse`：图片仍占位（宽高照算），绘制时整张跳过。
     /// 与文本 run 的 `RunStyle::hidden` 同一份 Visibility，继承已在样式层折好。
     pub hidden: bool,
+    /// 祖先与本图 `opacity` 的乘积：绘制时整张按它降 alpha。
+    pub opacity: f32,
+    /// `object-position`：图在盒内的对齐点。
+    pub position: folio_format::css::computed::BackgroundPosition,
 }
 
 /// 行盒里的一个列表标记（CSS 的 `::marker`）。
@@ -688,6 +692,7 @@ impl Layout {
                 box_shadows: style.box_shadows.clone(),
                 outline: style.outline.filter(|(w, _, _, _)| *w > 0.0),
                 backdrop_blur: style.backdrop_blur,
+                paint_opacity: style.paint_opacity,
             });
         }
         out

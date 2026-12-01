@@ -75,6 +75,7 @@ pub(super) fn background_child(
         .w(px(bg_w))
         .h(px(bg_h))
         .overflow_hidden()
+        .opacity(decor.opacity)
         .children(picture.tiles.iter().map(|(left, top, width, height)| {
             div()
                 .absolute()
@@ -142,8 +143,8 @@ fn gradient_child(decor: &BlockDecor, gradient: &BlockGradient) -> AnyElement {
         .h(px(bg_h))
         .bg(linear_gradient(
             gradient.angle_deg,
-            linear_color_stop(from, from_at),
-            linear_color_stop(to, to_at),
+            linear_color_stop(from.opacity(decor.opacity), from_at),
+            linear_color_stop(to.opacity(decor.opacity), to_at),
         ))
         .corner_radii(Corners {
             top_left: px(radius[0]),
@@ -158,7 +159,7 @@ fn gradient_child(decor: &BlockDecor, gradient: &BlockGradient) -> AnyElement {
 ///
 /// CSS 的第四个数是 `spread`，gpui 的同名字段语义一致（外阴影外扩、内阴影内缩），
 /// 原样带过去。负模糊在 CSS 里非法，`blur` 已是解析期的既成数，这里只把非有限值挡掉。
-fn box_shadows(layers: &[BlockShadow]) -> Vec<BoxShadow> {
+fn box_shadows(layers: &[BlockShadow], opacity: f32) -> Vec<BoxShadow> {
     layers
         .iter()
         .filter(|layer| {
@@ -168,7 +169,7 @@ fn box_shadows(layers: &[BlockShadow]) -> Vec<BoxShadow> {
                 && layer.dy.is_finite()
         })
         .map(|layer| {
-            let shadow = BoxShadow::new(px(layer.dx), px(layer.dy), layer.color)
+            let shadow = BoxShadow::new(px(layer.dx), px(layer.dy), layer.color.opacity(opacity))
                 .blur_radius(px(layer.blur.max(0.0)))
                 .spread_radius(px(layer.spread));
             if layer.inset { shadow.inset() } else { shadow }
@@ -444,6 +445,7 @@ pub(super) fn decoration_child(
     cx: &mut App,
 ) -> Vec<AnyElement> {
     let mut parts = Vec::new();
+    let alpha = decor.opacity;
     // 毛玻璃必须**先于**底色：它糊的是刻下这一笔时底下已经画过的东西，若排在底色之后，
     // 自己的 tint 也会被糊进去。圆角与底色同一份，否则方角处会露出一圈没裁掉的糊边。
     if let Some(blur) = decor.backdrop_blur {
@@ -478,7 +480,7 @@ pub(super) fn decoration_child(
             decor.width,
             decor.height,
             decor.radius,
-            box_shadows(&drop),
+            box_shadows(&drop, alpha),
         ));
     }
     // 作者声明的底色**照画**，水墨那一档也一样：那一档是「正常版式、全黑白」，不是
@@ -493,7 +495,12 @@ pub(super) fn decoration_child(
         };
         let (bg_x, bg_top, bg_w, bg_h) = decor.background_rect;
         parts.push(fill_rounded_quad(
-            bg_x, bg_top, bg_w, bg_h, background, radius,
+            bg_x,
+            bg_top,
+            bg_w,
+            bg_h,
+            background.opacity(alpha),
+            radius,
         ));
     }
     // 背景层按 CSS 书写顺序逆序摆进 GPUI：先写的在屏幕上更靠上。`url()` 与渐变
@@ -525,10 +532,13 @@ pub(super) fn decoration_child(
             decor.width,
             decor.height,
             decor.radius,
-            box_shadows(&inset),
+            box_shadows(&inset, alpha),
         ));
     }
-    let [top, right, bottom, left] = decor.border;
+    let [mut top, mut right, mut bottom, mut left] = decor.border;
+    for edge in [&mut top, &mut right, &mut bottom, &mut left] {
+        edge.1 = edge.1.opacity(alpha);
+    }
     if top.0 > 0.0 {
         push_border(
             &mut parts,
@@ -577,7 +587,8 @@ pub(super) fn decoration_child(
             1,
         );
     }
-    if let Some(outline) = decor.outline {
+    if let Some(mut outline) = decor.outline {
+        outline.color = outline.color.opacity(alpha);
         push_outline(&mut parts, &decor, outline);
     }
     if let Some(clip) = decor.clip {
@@ -629,7 +640,7 @@ mod tests {
                 inset: false,
                 color: hsla(0.0, 0.0, 0.0, 0.1),
             },
-        ]);
+        ], 1.0);
         assert_eq!(out.len(), 2, "非有限偏移那一层不画");
         assert_eq!((out[0].offset.x, out[0].offset.y), (px(1.0), px(2.0)));
         assert_eq!(out[0].blur_radius, px(3.0));
