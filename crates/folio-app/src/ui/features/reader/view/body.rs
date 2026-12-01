@@ -902,13 +902,6 @@ impl Render for ReaderSession {
         // 自动推进不是「读者在滑」：别让它把图集的滑动态翻开又合上
         // （那会让预览 / 高清档位在自动阅读里来回切，读作抖）。
         let motion = self.mark_scroll(now, viewport_height, auto_on);
-        // 把「这一帧在不在快滑」推给图集：`painted_picture` 在滑动中只画低清、
-        // 不排高清也不换档。与下面那格屏幕宽同一手法，每帧推一次。
-        crate::ui::features::reader::model::image_atlas::set_scrolling(motion.scrolling);
-        // 停下之后还要多等几帧才许从低清换高清：换档那一帧是一次纹理替换，中间
-        // 那一空正好落在读者还盯着那一块的时候（「滑过去、闪一下、才清楚」）。
-        // 与上面那一格同一手法，每帧推一次。
-        images::note_scroll_frame(motion.scrolling);
         // 图集的内存档位要按设备分（手机 24 MB / 平板 48 / 桌面 128），而设备那一格
         // 只有窗口量得出来：每帧推一次逻辑宽度，档位随窗口变化也跟着走。
         crate::ui::features::reader::model::image_atlas::set_screen_width(f32::from(
@@ -1209,8 +1202,8 @@ impl Render for ReaderSession {
             ));
         }
         // 只有这一帧真产出了副本才请求捕获。副本那一趟可能因为某一格/某张图还没
-        // 进图集而空着（`painted_tile` / `painted_picture` 那两条早退），请求了就会
-        // 把「烘好」记在一张缺内容（甚至纸色）的纹理上 —— 而门再也不会自己重开。
+        // 进图集而空着（`painted_tile` 的早退、正文图高清没解完），请求了就会把
+        // 「烘好」记在一张缺内容（甚至纸色）的纹理上 —— 而门再也不会自己重开。
         let front_copy_ready = paged_front_capture.is_some();
         let incoming_copy_ready = paged_incoming_capture.is_some();
         let back_copy_ready = paged_back_capture.is_some();
@@ -1383,15 +1376,10 @@ impl Render for ReaderSession {
         // 放格子，而预解进来的那一格这一帧还算不上「在场」—— 晚一步，它落地后的第一帧
         // 就被收走了。
         //
-        // 两档分开排。**低清在动画期间也排**：它有自己的预算
-        // （`image_atlas::preview_limit`，与高清那 24 MB 各记各的账），不会把读者眼前
-        // 那几张挤出去，而它正是「翻过去那一页不是白的」那一半。
-        //
-        // **高清仍然只在静止帧排**：动画期间场景里已经多了一张纸，此时排的是正在被翻走/
-        // 翻来的那一页，而它们下一帧本来就上屏；两趟解压在 24 MB 的封顶下还会把读者眼前
-        // 那几张挤出去（这一条理由从 2026-10-28 起就写在这里，封顶分档之后它对高清仍然成立）。
-        // 叠图里「下一张」先预热（见 `Scene::upcoming`）：与下面那条翻页预取同一个图集、
-        // 同一条 `prepare`，已经在图集里时它什么都不做。这一条决定横滑切图那一瞬卡不卡。
+        // **正文插图 / 背景图已改成直接高清、不再走低清换档**：同屏那几张纸的预览档仍在，
+        // 动画期间继续排。高清仍然只在静止帧排：运动里那趟解压会和正在翻走的页抢线程，
+        // 也会在 24 MB 的封顶下把读者眼前那几张挤出去。叠图里「下一张」先预热
+        // （见 `Scene::upcoming`），与下面那条翻页预取同一个图集、同一条 `prepare`。
         // 叠图邻居已经按**全清**排过了：记下它们的键，下面那条翻页预取就不必再为
         // 同一张图排一张注定不会被画出来的低清（叠图切过去不走预览档）。
         if !self.cache_prefetch_allowed() {
@@ -1406,9 +1394,8 @@ impl Render for ReaderSession {
             && let Some(side) = prefetch_side
             && let Some(book) = self.book()
         {
-            // 快滑时把「下一屏」扩成两屏、每帧多排几张**低清**：滑得比画得快时，
-            // 只预解一张会在读者到那一屏时还在画。全档仍只在静止帧排 —— 那一趟
-            // 贵，起在运动里会把眼前这张挤出去。
+            // 快滑时把「下一屏」扩成两屏：滑得比画得快时，只预解一张会在读者到那一屏时
+            // 还在画。可重排正文只预高清且只在静止帧排；定版式页图快滑时多排几张低清。
             let radius = if motion.scrolling { 2.0 } else { 1.0 };
             let limit = if motion.scrolling { 4 } else { 1 };
             // 「还没进图集」只能这么知道：`painted` 那一问已经把「在场」记上了。
@@ -1424,15 +1411,17 @@ impl Render for ReaderSession {
             };
             let seen = |href: &str| painted_keys.iter().any(|k| k == href);
             for request in prefetch::unseen(book, &targets, seen, limit) {
-                if !stack_neighbors.contains(&request.key)
+                // 可重排正文没有低清档：预取也只排全清，且只在静止帧排。
+                if mode.is_continuous() || turn.is_none() && !motion.scrolling {
+                    self.atlas
+                        .update(cx, |atlas, cx| atlas.prepare(&request, view, cx));
+                }
+                if !mode.is_continuous()
+                    && !stack_neighbors.contains(&request.key)
                     && let Some(low) = request.preview()
                 {
                     self.atlas
                         .update(cx, |atlas, cx| atlas.prepare(&low, view, cx));
-                }
-                if turn.is_none() && !motion.scrolling {
-                    self.atlas
-                        .update(cx, |atlas, cx| atlas.prepare(&request, view, cx));
                 }
             }
         }

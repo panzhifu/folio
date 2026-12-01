@@ -20,10 +20,12 @@ use std::sync::RwLock;
 /// 浮层收起那一瞬，都可能有一帧一个 `img` 都不产出。真在那一帧就把格子放掉，
 /// 下一帧又传回来，读者看到的是图在闪。
 ///
-/// 一次翻页动画约 280 ms（≈17 帧）—— 留 30 帧，翻过去再翻回来时那一页还在手里，
-/// 不必为同一页重付一趟栅格化（手机上一页是好几秒）。再往前留的由软顶那一档
-/// 按「离焦点页多远、其次最久没在场」挤出，所以这里放大不会让内存无界。
-pub const HELD_AFTER_LEAVE: u64 = 30;
+/// 一次翻页动画约 280 ms（≈17 帧），而读者两次翻页之间往往停两三秒（≈120–180 帧）。
+/// 缓冲帧没过这条线时，刚离场的页面会在翻回时已被回收、重解一遍，屏上就是图先空白/缩
+/// 回再浮出来（真机日志里 f25.jpg 一类的整页图每两三秒重解一趟）。留 3 秒（180 帧），
+/// 一趟前翻再回翻的那一页都还在手里，不必重付栅格化（手机上一页是好几秒）。再往前留的
+/// 由软顶那一档按「离焦点页多远、其次最久没在场」挤出，所以这里放大不会让内存无界。
+pub const HELD_AFTER_LEAVE: u64 = 180;
 
 /// 宽到这个逻辑像素数以上算平板（iPad 竖屏 768、横屏 1024；Android 平板常见 800–1280）。
 pub const TABLET_MIN_WIDTH: f32 = 1000.0;
@@ -279,7 +281,8 @@ impl<'a> Frame<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        DeviceClass, Entry, Frame, Tier, classify, hard_of, preview_limit, soft_limit, tier_of,
+        DeviceClass, Entry, Frame, HELD_AFTER_LEAVE, Tier, classify, hard_of, preview_limit,
+        soft_limit, tier_of,
     };
     use std::collections::HashSet;
 
@@ -346,11 +349,14 @@ mod tests {
     /// 离场满 grace 的才进第一刀；在屏的、上一帧在屏的都不碰。
     #[test]
     fn only_slots_absent_for_the_grace_are_reclaimed() {
+        // 帧数跟着 [`HELD_AFTER_LEAVE`] 算，不写死：拉起常数时这条不回退成空跑的绿。
+        let grace = HELD_AFTER_LEAVE;
+        let frame = grace + 30;
         let entries = [
             entry("on", 10, 0),
             entry("previous", 10, 0),
-            entry("young", 10, 80),
-            entry("old", 10, 10),
+            entry("young", 10, grace + 20),
+            entry("old", 10, 5),
         ];
         let on = keys(&["on"]);
         let previous = keys(&["previous"]);
@@ -358,13 +364,14 @@ mod tests {
             entries: &entries,
             on_screen: &on,
             previous: &previous,
-            frame: 100,
+            frame,
             focus: None,
             bytes: 40,
             preview_bytes: 0,
             soft: 1024,
             preview_cap: 1024,
         };
+        // frame - grace - 20 = 10 ≤ grace：young 还在缓冲里；frame - 5 > grace：old 该放。
         assert_eq!(frame.plan(), vec!["old"]);
     }
 

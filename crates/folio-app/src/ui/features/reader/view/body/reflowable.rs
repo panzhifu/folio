@@ -1,14 +1,9 @@
-//! 可重排书的两条渲染臂：连续滚动与分页 / 双页。
-//!
-//! 两条臂仍然各自装配元素树，共用输入 / 产物结构体暂留在 `body`；
-//! 下一步把它们收进 `Paper` / `PageScene` 后，这一层只保留按模式选臂。
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use folio_core::PageTurn;
-use folio_core::content::format::css::computed::{BackgroundPosition, BackgroundSize};
+use folio_core::content::format::css::computed::BackgroundPosition;
 use folio_core::layout::fragment::column_offset;
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, EntityId, InteractiveElement as _, IntoElement,
@@ -44,15 +39,14 @@ use super::decor::{
     SceneDecorCapture, SceneDecorFacts, decoration_child, decoration_ready, paint_scene_audios,
 };
 use super::images::{
-    ImageDrag, ImageTap, image_child, painted, painted_picture, picture_wants_preview, plain_image,
-    stack_dots, stack_peek,
+    ImageDrag, ImageTap, image_child, painted, plain_image, stack_dots, stack_peek,
 };
 use super::marks::{MarkSpot, annotation_fills, speech_fill};
 use super::paper::{CaptureRole, PageScene, Paper, PaperBody, PaperCapture, Picture};
 use super::shape::shape_runs;
 use super::turn_view;
 use super::{
-    ContinuousArm, FrameOut, PagedArm, RenderFrame, TurnFrame, TurnPaint, column_cut, local_band,
+    ContinuousArm, FrameOut, PagedArm, RenderFrame, TurnPaint, column_cut, local_band,
 };
 
 /// 一栏渲染要往里写的产物。
@@ -1700,7 +1694,6 @@ impl ReaderSession {
             image_pans,
             page_percent,
             page_box,
-            turn,
             ..
         } = ctx;
         let PageSceneTargets {
@@ -1730,15 +1723,9 @@ impl ReaderSession {
                     doc,
                     picture,
                     window_height,
-                    role,
-                    turn,
                 },
                 &mut scene,
-                &mut *backdrops,
                 &mut *frame_out,
-                &atlas,
-                view,
-                cx,
             );
         }
         // 读数带：一页一份，跟着这一页的位移走。单页时就是一整条；
@@ -1908,28 +1895,22 @@ struct PicturePageAsk<'a> {
     doc: &'a Document,
     picture: Picture,
     window_height: f32,
-    role: CaptureRole,
-    turn: Option<TurnFrame>,
 }
 
-/// 整页图：把排版层那张流内图换成铺满这一页的纸面图，外面再压一层同图的背板
-/// （专门把状态栏 / 手势条那两条也铺到）。背板只在这一页上屏时加 —— 被捕获
-/// 带走的那一帧不再画它，否则纸已经卷起来了、顶上那条还留着原图。
+/// 整页图：把排版层那张流内图换成铺满这一页（`VisibleImage` 的盒是整窗）的纸面图。
+///
+/// 只走这一条绘制路径：从前停稳帧还在下面另铺一层按 manifest 声明尺寸算的背板，
+/// 与这条按解码后像素算 `object-fit` 的层在留白处露出两种宽度 —— 翻页动画那一帧
+/// 没有背板，于是读成「翻动时宽度一致、停稳一瞬变窄」。
 fn paint_picture_page(
     ask: PicturePageAsk<'_>,
     scene: &mut Scene,
-    backdrops: &mut Vec<AnyElement>,
     out: &mut FrameOut,
-    atlas: &Entity<ImageAtlas>,
-    view: EntityId,
-    cx: &mut App,
 ) {
     let PicturePageAsk {
         doc,
         picture,
         window_height,
-        role,
-        turn,
     } = ask;
     let (href, page_x, page_w, art_top, contain) = picture;
     out.page_picture = true;
@@ -1958,24 +1939,19 @@ fn paint_picture_page(
             stack_incoming: false,
             clip: None,
         });
-        if role.draws_main() && turn.is_none() {
-            let size = if contain {
-                BackgroundSize::Contain
-            } else {
-                BackgroundSize::Cover
-            };
-            let picture = crate::ui::features::reader::view::scene::full_page_picture(&href, size);
-            if let Some(decor) = crate::ui::features::reader::view::scene::backdrop_decor(
-                &[picture],
-                page_x,
-                art_top,
-                page_w,
-                page_h,
-                doc.images(),
-            ) {
-                backdrops.extend(decoration_child(decor, atlas, view, cx));
-            }
-        }
+        // 整页图只由上面那一条 `VisibleImage` 画，不再另铺一层背板。
+        //
+        // 从前停稳帧（`turn.is_none()`）还按 `full_page_picture` + `backdrop_decor`
+        // 补一层同图背板，理由是「把画铺到状态栏 / 手势条那两条」。但那条 `VisibleImage`
+        // 的盒子已经是整窗（`page_x/page_w` 来自整窗宽、`art_top = 0`、`page_h =
+        // window_height`），本身就盖满安全区，背板从未提供额外覆盖。
+        //
+        // 它真正带来的是同一张图的**第二套宽度**：背板用 `natural_size`（manifest 声明
+        // 尺寸）算 `background-size: contain` 的格子、`img.size_full()` 铺进去；实时层用
+        // 解码后的真实像素算 `object-fit: contain`。两张比例一旦不同（真书里声明尺寸与
+        // EXIF 旋转后的实际像素不一致很常见），停稳帧就在实时层留白处露出一条不同宽度
+        // 的边，而翻页动画那一帧没有背板 —— 读起来正是「翻动时宽度一致、停稳一瞬变窄」。
+        // 去掉它，整页图在翻动与停稳之间只有一个尺寸源、一个绘制层。
     }
 }
 
@@ -1984,7 +1960,7 @@ fn paint_picture_page(
 /// 的画法 —— 逐像素的多边形裁剪要的是 gpui 没有的东西（`ContentMask` 只有矩形）。
 /// 留白块比伸到隔壁那张纸上的色块好读。捕获层里那两份副本照单全收（不裁）。
 ///
-/// 只有这一帧真要写捕获副本时才逐块查背景图（实时页那一趟多查一遍 `painted_picture` 是白花钱）。
+/// 只有这一帧真要写捕获副本时才逐块查背景图（实时页那一趟多查一遍背景图是白花钱）。
 #[allow(clippy::too_many_arguments)]
 fn paint_scene_decorations(
     atlas: &Entity<ImageAtlas>,
@@ -2124,16 +2100,10 @@ fn paint_scene_images(
             cut.keeps(image.x + image.width * 0.5, image.top + image.height * 0.5)
         });
         targets.out.painted_keys.push(image.image.key.clone());
-        // 一叠图是「同一格里横滑切下一张」，那一格从来不是空白页，而 `Scene::upcoming`
-        // 已经把左右邻居的**全清**解好了。这里若还走 `painted_picture` 的
-        // 「低清预览先顶着、高清到了再换」，切过去的一瞬就是先糊再清楚
-        // （读者 2026-11-06 要改掉的观感）。叠图因此直接问全清：没在手就等那一趟，
-        // 不排一张注定要被换掉的糊图；普通插图仍用预览档（快滑时屏上不是白纸）。
-        let rendered = if picture_wants_preview(image.stack) {
-            painted_picture(atlas, &image.image, view, cx)
-        } else {
-            painted(atlas, image.image.clone(), view, cx)
-        };
+        // 正文插图与背景图都直接问全清：低清先顶着、高清到了再换的那一次纹理替换会在
+        // 手机上读成「闪一下」；无低清时没解出来就空着，解完 notify 再补，观感更稳定。
+        // 定版式页图（painted_tile）仍保留预览档。
+        let rendered = painted(atlas, image.image.clone(), view, cx);
         let Some(rendered) = rendered else {
             // 图还没到（也没判失败）时捕获副本不完整；失败算落地 —— 实时页
             // 上它本来也不会出现。
@@ -2150,7 +2120,11 @@ fn paint_scene_images(
             }
             continue;
         };
-        // 捕获层里那两份用不带手势的纯 `img`：同一屏摆两个同 id 的元素，
+        let pan = image_pans
+            .get(&image.image.key)
+            .copied()
+            .unwrap_or((0.0, 0.0));
+        // 捕获层里那三份用不带手势的纯 `img`：同一屏摆两个同 id 的元素，
         // 命中区就叠了一份，「看大图」那一击会落到纹理的副本上。
         if capture_front {
             capture.front_images.push(plain_image(
@@ -2158,6 +2132,10 @@ fn paint_scene_images(
                 image.top,
                 image.width,
                 image.height,
+                image.fit,
+                image.position,
+                image.opacity,
+                pan, image.clip, // 捕获副本与实时层共用同一裁剪框
                 rendered.clone(),
             ));
         }
@@ -2167,6 +2145,10 @@ fn paint_scene_images(
                 image.top,
                 image.width,
                 image.height,
+                image.fit,
+                image.position,
+                image.opacity,
+                pan, image.clip,
                 rendered.clone(),
             ));
         }
@@ -2176,6 +2158,10 @@ fn paint_scene_images(
                 image.top,
                 image.width,
                 image.height,
+                image.fit,
+                image.position,
+                image.opacity,
+                pan, image.clip,
                 rendered.clone(),
             ));
             *capture.incoming_images += 1;
@@ -2184,10 +2170,6 @@ fn paint_scene_images(
             continue;
         }
         let index = targets.overlays.len();
-        let pan = image_pans
-            .get(&image.image.key)
-            .copied()
-            .unwrap_or((0.0, 0.0));
         // 叠图那一叠的「下面还有一张」提示与一排小点：与连续滚动
         // 那一档同一套（`stack_peek` / `stack_dots`）。分页这一臂
         // 从前只画当前那张，叠起来的几张看起来就是一整张 ——

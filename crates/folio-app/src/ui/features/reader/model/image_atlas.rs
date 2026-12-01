@@ -48,24 +48,6 @@ fn ink_pixels() -> bool {
     INK_PIXELS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// 这一帧读者是不是在**快速滑动**（判据是 `ReaderSession::mark_scroll`）。
-///
-/// 滑动中不去起高清那一趟、也不把低清换成高清：那一趟几十到几百 ms 的栅格化
-/// 会把「下一帧」的钱挪到这一帧，而运动里换档本身就是读者看到的「闪一下」。
-/// 与 [`SCREEN_WIDTH`] 同一手法 —— 画不画高清是「这一帧」的属性，不是图集的属性；
-/// 而 `painted_picture` 的调用链（装饰层、正文插图、捕获副本）没带 `motion`，
-/// 塞进图集就得给十来处调用点各加一个参数。
-static SCROLLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// 绘制侧每帧推一次（`view::body` 算完 `motion` 之后）。
-pub(in crate::ui::features::reader) fn set_scrolling(scrolling: bool) {
-    SCROLLING.store(scrolling, std::sync::atomic::Ordering::Relaxed);
-}
-
-pub(in crate::ui::features::reader) fn scrolling() -> bool {
-    SCROLLING.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// 把一本已经解好的图按水墨那一档压成半灰。
 ///
 /// 落点在**像素**而不是字节：这一格是正文插图、定版式那一页与 `background-image` 三路
@@ -823,16 +805,6 @@ mod tests {
     use crate::ui::foundation::images::{
         BookImages, ByteSource, ChapterImages, DecodeRequest, TINY_PNG,
     };
-
-    /// 绘制侧每帧推过来的「在滑」档位读得回来：这一格是 `painted_picture` 唯一的
-    /// 输入，写丢了就等于滑动中照旧排高清 —— 读者看到的「闪一下」又回来了。
-    #[test]
-    fn the_scrolling_flag_round_trips() {
-        super::set_scrolling(true);
-        assert!(super::scrolling(), "在滑那一帧该读成 true");
-        super::set_scrolling(false);
-        assert!(!super::scrolling(), "停下那一帧该读成 false");
-    }
 
     /// 走满 [`policy::HELD_AFTER_LEAVE`] 那一档缓冲要画几帧。
     ///

@@ -12,36 +12,85 @@ use crate::ui::features::reader::model::session::{
     ImageHit, PinnedRegion, REGION_SETTLE, ReaderSession, StackHit,
 };
 use crate::ui::features::reader::view::scene::VisibleImage;
-use crate::ui::foundation::images::DecodeRequest;
+use crate::ui::foundation::images::{DecodeRequest, ObjectFit};
 use folio_core::content::format::{PageRegion, pdf::RENDER_EDGE};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, Entity, EntityId, InteractiveElement as _, IntoElement,
-    ParentElement as _, RenderImage, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
-    WeakEntity, Window, canvas, div, img, px,
+    AnyElement, App, Bounds, ClickEvent, Div, Entity, EntityId, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, RenderImage, StatefulInteractiveElement as _, Styled,
+    TestSupportExt as _, WeakEntity, Window, canvas, div, img, px,
 };
 
 use super::gestures::long_press_to_open;
 
-/// 捕获层里的一张图：与 [`image_child`] 同一块矩形，但**不带**任何手势与元素 id。
+/// 捕获层里的一张图：与 [`image_child`] 用同一套 `object-fit` 摆位，但**不带**手势与元素 id。
+///
+/// `clip` 是 `overflow: hidden|clip` 祖先给这一图的裁剪框（与实时层 `image_child` 同步给）；
+/// 捕获层不从场景富数据里抄 `VisibleImage.clip` 的话，同一张图会在实时页与翻页纹理之间
+/// 差一个宽度 —— 翻页/滑动时看到的就是「图片宽了一截」。
 ///
 /// 同一屏摆两个同 id 的元素，命中区就叠了一份 —— 「看大图」那一击可能落到纹理的副本上。
 /// 而层里这一份根本不上屏（主 pass 跳过它的 order），它只要被捕获 pass 取走，画出来就够。
+///
+/// 捕获纹理替掉实时页的那一帧，如果这里直接用 `size_full()`，而实时层按真实像素做
+/// `object-fit`，同一张图就会在「翻页纹理」和「实时页」之间缩放一次。捕获副本因此也按
+/// 解码后的真实尺寸算采样矩形，并且只画排版框里那一块，超出的部分裁掉。
 pub(super) fn plain_image(
     x: f32,
     top: f32,
     width: f32,
     height: f32,
+    fit: ObjectFit,
+    position: folio_core::content::format::css::computed::BackgroundPosition,
+    opacity: f32,
+    pan: (f32, f32),
+    clip: Option<Bounds<Pixels>>, // 捕获副本不自行折叠，直接抄实时层的现成框
     rendered: Arc<RenderImage>,
 ) -> AnyElement {
-    div()
+    let source = rendered.size(0);
+    let (ox, oy, w, h) = fit.placement(
+        source.width.0 as f32,
+        source.height.0 as f32,
+        width,
+        height,
+        position,
+    );
+    // `cover` 多出来的那一圈与实时层一样保留当前拖动量；没超出的图拖动量必须为 0。
+    let slack = ((w - width).max(0.0), (h - height).max(0.0));
+    let (px_off, py_off) = if slack.0 > 0.5 || slack.1 > 0.5 {
+        pan
+    } else {
+        (0.0, 0.0)
+    };
+    let mut frame = div()
         .absolute()
         .left(px(x))
         .top(px(top))
         .w(px(width))
         .h(px(height))
-        .child(img(rendered).size_full())
-        .into_any_element()
+        .overflow_hidden()
+        .opacity(opacity)
+        .child(
+            img(rendered)
+                .absolute()
+                .left(px(ox + px_off))
+                .top(px(oy + py_off))
+                .w(px(w))
+                .h(px(h)),
+        );
+    // 与 `image_child` 同款：`overflow` 祖先的裁剪框套在 `object-fit` 那格外面，
+    // 保证翻页纹理替掉实时页的那一帧宽度逐像素一致。
+    if let Some(clip) = clip {
+        frame = div()
+            .absolute()
+            .left(clip.origin.x)
+            .top(clip.origin.y)
+            .w(clip.size.width)
+            .h(clip.size.height)
+            .overflow_hidden()
+            .child(frame);
+    }
+    frame.into_any_element()
 }
 
 /// 这一帧这张图画得出来吗 —— 顺手把「这一帧在场」记进图集（帧末的回收按这个数放人）。
@@ -61,52 +110,12 @@ pub(super) fn painted(
     image
 }
 
-/// 这一格该不该走「低清先顶着、高清到了再换」的两档路径。
-///
-/// 一叠图（同一格里横滑切下一张）**不走**：那一格从来不是空白页，而 `Scene::upcoming`
-/// 已经把左右邻居的全清解好了；先摆一张 360px 的糊图再换清楚，读起来就是「切一下糊一下」。
-/// 其余正文插图仍走预览档 —— 快滑时那一档的作用是不让屏上出现白纸。
-pub(super) fn picture_wants_preview(stack: Option<folio_core::layout::StackMark>) -> bool {
-    stack.is_none()
-}
-
 /// 这一帧该不该停在低清预览：只有在滑、且高清**不在手**时才是。
 ///
-/// 高清已经在手时不拦 —— 那只是换一次纹理，不花钱；停下来之后也不拦，该排
-/// 高清、该换高清照旧。定版式 [`painted_tile`] 与可重排 [`painted_picture`]
-/// 共用这一份判据，别让两处各写一遍慢慢漂。
+/// 这条判据现在只服务定版式页图 [`painted_tile`]：可重排正文插图与 CSS 背景图已改成
+/// 直接全清，不再在滑动中从低清换高清。
 fn stay_on_preview(scrolling: bool, high_ready: bool) -> bool {
     scrolling && !high_ready
-}
-
-/// 滑动停下的头几帧里，这一格还先画低清。
-///
-/// 换档那一帧是一次**纹理替换**（低清那一格放掉、高清那一格传上去），中间那一帧
-/// gpui 手里没有可画的像素。静止时这一空只是一下微闪，而**刚停下那一两帧**正是
-/// 读者的眼睛还盯着那一块的时候 —— 「滑过去、闪一下、才清楚」就是它。
-///
-/// 只等几帧（约 50ms）：再久就是「图一直糊着」，而低清那一档也多占几帧内存。
-const PREVIEW_SETTLE_FRAMES: u32 = 3;
-
-/// 换档的时间闸：`scrolling` 为真，或者**离开滑动还不到 [`PREVIEW_SETTLE_FRAMES`] 帧**。
-///
-/// 帧号由绘制侧每帧推一次（`view::body` 算完 `motion` 之后调 [`note_scroll_frame`]），
-/// 与 [`crate::ui::features::reader::model::image_atlas::set_scrolling`] 同一手法 ——
-/// 画不画高清是「这一帧」的属性，不是图集的属性。
-static SCROLL_EPOCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-/// 这一帧是不是还该按「刚停下」处理（见 [`PREVIEW_SETTLE_FRAMES`]）。
-pub(super) fn settling() -> bool {
-    SCROLL_EPOCH.load(std::sync::atomic::Ordering::Relaxed) < PREVIEW_SETTLE_FRAMES
-}
-
-/// 绘制侧每帧推一次：`scrolling` 为真就把计时归零，否则 +1。
-pub(super) fn note_scroll_frame(scrolling: bool) {
-    if scrolling {
-        SCROLL_EPOCH.store(0, std::sync::atomic::Ordering::Relaxed);
-    } else {
-        SCROLL_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
 }
 
 /// 一格的像素：先画低清预览，高清到了再换。
@@ -155,55 +164,6 @@ pub(super) fn painted_tile(
     tile.request
         .as_ref()
         .and_then(|request| painted(atlas, request.clone(), view, cx))
-}
-
-/// 正文插图（与 CSS 背景图）那一格：先画低清预览，高清到了再换。
-///
-/// 这是 [`painted_tile`] 给定版式那一族早就在做的事，2026-10-31 搬到可重排正文上：
-/// 那一头的书里插图没有预览档，于是「解完之前什么都不画」在快滑时读成一片白纸
-/// （`view::body` 从前那个 `continue`）。顺序照旧是**预览先到、高清后起**，理由也照旧：
-/// 两趟同时排进池子会挤在同一批核上，实测手机上低清跟着拖到三四秒。
-///
-/// 与 `painted_tile` 的一处分别是这里没有 `scrolling` 那一档闸门：高清只在**它的预览
-/// 到货之后**才起，而预览到货时这一格还在屏上 —— 快滑里一页只停两三帧，那条闸门
-/// 实际挡不住什么，却要把它一路塞进 `decoration_child`。滑动期间的预取深度另有一刀
-/// 。
-///
-/// 替换时排版不动：两张图的声明尺寸相同，只有像素变了。低清那格在高清到货后不再被问，
-/// 两帧后由图集回收（它记在低清那一档的账上，不占高清的额度）。
-pub(super) fn painted_picture(
-    atlas: &Entity<ImageAtlas>,
-    request: &DecodeRequest,
-    view: EntityId,
-    cx: &mut App,
-) -> Option<Arc<RenderImage>> {
-    let Some(preview) = request.preview() else {
-        // 这张图本来就不大（或尺寸没记在索引里，见 `DecodeRequest::preview` 那三条）：
-        // 直接走它自己那一趟，与从前一模一样。
-        return painted(atlas, request.clone(), view, cx);
-    };
-    if let Some(low) = painted(atlas, preview.clone(), view, cx) {
-        // 滑动中只要高清已经在手就换，但**不去起它**：那一趟栅格化几十到几百 ms，
-        // 起在运动里等于把下一帧的钱挪到这一帧；而低清 → 高清在运动里换档，
-        // 正是读者说的「闪一下再加载出来」。判据与定版式 [`painted_tile`] 同一份。
-        let high_ready = atlas.read_with(cx, |atlas, _| atlas.ready(&request.key));
-        if stay_on_preview(
-            crate::ui::features::reader::model::image_atlas::scrolling() || settling(),
-            high_ready,
-        ) {
-            return Some(low);
-        }
-        if let Some(high) = painted(atlas, request.clone(), view, cx) {
-            return Some(high);
-        }
-        return Some(low);
-    }
-    // 预览还只是没到：这一格继续空着，**不碰高清**（理由与 `painted_tile` 那一段相同）。
-    // 预览解不出来（坏图）才退回高清，那一页不该因为低清失败而永远白着。
-    if !atlas.read_with(cx, |atlas, _| atlas.failed(&preview.key)) {
-        return None;
-    }
-    painted(atlas, request.clone(), view, cx)
 }
 
 /// 预取一格：只排**预览**那一趟，而且排进 [`Priority::Prewarm`] 档。
@@ -794,53 +754,14 @@ pub(super) fn viewport_size(window: &Window) -> (f32, f32) {
 mod tests {
     //! 两档路径的判据：哪一类图要「先糊后清」，哪一类直接上全清。
 
-    use super::{picture_wants_preview, stay_on_preview};
-    use folio_core::layout::StackMark;
+    use super::stay_on_preview;
 
     #[test]
-    fn a_stack_image_goes_straight_to_the_full_tier() {
-        assert!(
-            !picture_wants_preview(Some(StackMark {
-                id: 7,
-                index: 1,
-                count: 3,
-            })),
-            "叠图横滑切过去要直接清晰，不许先摆低清预览"
-        );
-        assert!(
-            picture_wants_preview(None),
-            "普通插图仍用预览档：快滑时屏上不该是白纸"
-        );
-    }
-
-    /// 滑动中停在低清的判据：只在「在滑」且「高清没在手」时拦。
-    /// 高清已经在手、或已经停下，都该照常换 / 排高清 —— 拦过头会让图永远糊着。
-    #[test]
-    fn a_scrolling_frame_stays_on_preview_only_until_high_is_ready() {
+    fn a_scrolling_tile_frame_stays_on_preview_only_until_high_is_ready() {
         assert!(stay_on_preview(true, false), "在滑 + 高清没到 → 停在低清");
         assert!(!stay_on_preview(true, true), "高清已在手 → 换档不花钱");
         assert!(!stay_on_preview(false, false), "停下了 → 该排高清");
         assert!(!stay_on_preview(false, true));
     }
 
-    /// 停下之后的头几帧还要按「在滑」处理，过了那几帧才放行换高清。
-    ///
-    /// 这一条钉的是「滑过去、闪一下、才清楚」：换档那一帧是一次纹理替换，中间
-    /// 那一空不该落在读者刚停下、还盯着那一块的时候。
-    #[test]
-    fn the_first_frames_after_a_scroll_still_hold_the_preview() {
-        // 测试并行跑，别的用例也会推这一格：先把它推到「很久没滑」的稳定态。
-        for _ in 0..(super::PREVIEW_SETTLE_FRAMES + 2) {
-            super::note_scroll_frame(false);
-        }
-        assert!(!super::settling(), "上一轮之后早就该放行了");
-        super::note_scroll_frame(true);
-        assert!(super::settling(), "停下那一帧仍是「刚停下」");
-        for _ in 0..(super::PREVIEW_SETTLE_FRAMES - 1) {
-            super::note_scroll_frame(false);
-        }
-        assert!(super::settling(), "还差一帧");
-        super::note_scroll_frame(false);
-        assert!(!super::settling(), "够了那几帧就该换高清");
-    }
 }

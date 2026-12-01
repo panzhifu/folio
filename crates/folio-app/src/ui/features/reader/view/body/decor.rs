@@ -7,7 +7,7 @@ use crate::ui::features::reader::view::body::paper::CaptureRole;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::StyledExt as _;
 
-use super::images::painted_picture;
+use super::images::painted;
 use crate::ui::features::reader::model::image_atlas::ImageAtlas;
 use crate::ui::features::reader::view::scene::decor_pipeline::VisibleAudio;
 use crate::ui::features::reader::view::scene::{
@@ -433,7 +433,7 @@ pub(super) fn decoration_ready(
         .iter()
         .filter_map(|layer| layer.picture.as_ref())
         .all(|picture| {
-            painted_picture(atlas, &picture.image, view, cx).is_some()
+            painted(atlas, picture.image.clone(), view, cx).is_some()
                 || atlas.read_with(cx, |atlas, _| atlas.failed(&picture.image.key))
         })
 }
@@ -513,7 +513,7 @@ pub(super) fn decoration_child(
         if let Some(picture) = &layer.picture {
             // 问一次 `painted` 就是替这一格记一笔「这一帧在场」，帧末的回收按这个数放人 ——
             // 与正文插图同一本账，扉页那张底图不会被单独饿掉。
-            let Some(rendered) = painted_picture(atlas, &picture.image, view, cx) else {
+            let Some(rendered) = painted(atlas, picture.image.clone(), view, cx) else {
                 continue;
             };
             parts.push(background_child(&decor, picture, rendered));
