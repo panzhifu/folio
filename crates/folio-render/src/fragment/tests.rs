@@ -785,3 +785,29 @@ fn a_picture_only_page_carries_the_full_bleed_flag() {
         "不到版心八成的图不当整页画，撑到整窗只会多出一片空白"
     );
 }
+
+/// 页断点两侧的外边距记进 Fragment，供绘制方作为页内留白补回。
+#[test]
+fn page_break_records_the_boundary_margins() {
+    let many = cjk(40);
+    let html = format!("<p>{many}</p>");
+    let (_, pages) = paginated(
+        &html,
+        "p {{ margin: 10px 0; font-size: 16px }}",
+        200.0,
+        60.0,
+    );
+    assert!(pages.len() >= 2, "应当断成多页");
+    let first = &pages[0];
+    let second = &pages[1];
+    assert!(
+        first.margin_after > 0.0,
+        "第一页末行下面那半边 margin 要记下来：{}",
+        first.margin_after
+    );
+    assert!(
+        second.margin_before > 0.0,
+        "第二页首行上面那半边 margin 要记下来：{}",
+        second.margin_before
+    );
+}

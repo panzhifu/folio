@@ -103,6 +103,10 @@ pub struct Fragment {
     pub origin_y: f32,
     /// 本片沿推进轴占用的长度（首行的推进轴起点到末行的推进轴底边）。
     pub height: f32,
+    /// 切点处被页边界吞掉的上下外边距（px）。0 = 沿用「每页顶部稳定」旧口径；
+    /// 非 0 时绘制方可把它作为页内上/下留白补回（CSS 在断点两侧都留）。
+    pub margin_before: f32,
+    pub margin_after: f32,
     /// 这一片是被作者的强制断点结束的（`break-before/after: page|always|left|right`）。
     pub forced: bool,
     /// 补出来的空片：只为填满一页或对上左右页的奇偶，本身没有内容。
@@ -404,6 +408,8 @@ impl<'a> Fragmentainer<'a> {
             lines: self.token.line..self.token.line,
             origin_y: self.layout.flow_start(&self.layout.lines[self.token.line]),
             height: 0.0,
+            margin_before: 0.0,
+            margin_after: 0.0,
             forced: true,
             empty: true,
             page: slot / columns,
@@ -501,10 +507,35 @@ impl<'a> Fragmentainer<'a> {
         // （图叠那一档会在排版之前就把它们折成一张，那时候这里读到的还是一格）。
         let hrefs = picture_page_hrefs(&self.layout.lines, start..end, self.layout.width);
         let picture_page = if hrefs.len() == 1 { hrefs } else { Vec::new() };
+        // 断点两侧的 margin：裁掉的那半截空白不进 height（页几何仍按行盒算），
+        // 但记在这两个字段里，让绘制方能把它作为页内留白补回。只在真的切开了块
+        // （end < 总行数且 start > 0）时记，首页顶与末页底各自的那半边不计。
+        let margin_after = if end < self.layout.lines.len() {
+            self.leaf_of
+                .get(end.saturating_sub(1))
+                .copied()
+                .and_then(|leaf| self.block_style(leaf))
+                .map(|s| s.margin_bottom.resolve(self.layout.width).max(0.0))
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let margin_before = if start > 0 {
+            self.leaf_of
+                .get(start)
+                .copied()
+                .and_then(|leaf| self.block_style(leaf))
+                .map(|s| s.margin_top.resolve(self.layout.width).max(0.0))
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
         Fragment {
             lines: start..end,
             origin_y,
             height,
+            margin_before,
+            margin_after,
             forced,
             empty: false,
             page: slot / columns,
