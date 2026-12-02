@@ -56,6 +56,16 @@ pub(crate) fn is_cjk_break(text: &str, at: usize) -> bool {
     matches!((before, after), (Some(b), Some(a)) if is_cjk(b) && is_cjk(a))
 }
 
+/// 断点是否要摘掉：`hyphens: none` 拦词内连字符，`keep-all` 拦 CJK 之间。
+pub(crate) fn break_banned(
+    text: &str,
+    at: usize,
+    hyphens: folio_format::css::computed::Hyphens,
+    keep_all: bool,
+) -> bool {
+    crate::wrap::hyphen_break_banned(text, at, hyphens) || (keep_all && is_cjk_break(text, at))
+}
+
 fn is_cjk(c: char) -> bool {
     matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}')
 }

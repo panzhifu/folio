@@ -303,11 +303,7 @@ fn decoration_thickness_and_offset_reach_the_run() {
 /// 开引号/开括号在下一个汉字前也压半格（字墨偏右），与收尾标点同一口径。
 #[test]
 fn an_opening_bracket_takes_half_an_em_before_the_next_han() {
-    let (_, layout) = typeset(
-        "<p>「你好」</p>",
-        "p { font-size: 20px; margin: 0 }",
-        500.0,
-    );
+    let (_, layout) = typeset("<p>「你好」</p>", "p { font-size: 20px; margin: 0 }", 500.0);
     let widths: Vec<f32> = layout.lines[0]
         .fragments
         .iter()
@@ -318,4 +314,19 @@ fn an_opening_bracket_takes_half_an_em_before_the_next_han() {
         .collect();
     // 未压时四字各 20px = 80；「压半格 -10、」在行尾走悬挂不压，合计 70。
     assert_eq!(widths.iter().sum::<f32>(), 70.0);
+}
+
+/// RTL 行也做两端对齐，余量往左摊（shift 取负号），墨迹宽铺满可用宽。
+#[test]
+fn rtl_lines_are_justified_towards_the_left() {
+    let (_, layout) = typeset(
+        "<p dir=rtl>abcdefghij klmnopqrstu vwxyz</p>",
+        "p { direction: rtl; text-align: justify; text-justify: inter-character; font-size: 20px; margin: 0 }",
+        120.0,
+    );
+    let line = &layout.lines[0];
+    let j = line.justify.expect("RTL 行也该有对齐方案");
+    assert!(j.rtl, "RTL 标志要传给绘制/命中/选区");
+    assert!(j.shift(1) < 0.0, "余量往左摊，位移取负");
+    assert!(line.ink_width() >= line.width, "墨迹宽含摊开的余量");
 }

@@ -117,15 +117,18 @@ pub struct Justify {
     /// 每一处隙多摊的宽度（px）。
     pub extra: f32,
     pub mode: JustifyMode,
-    /// 这一行一共几处隙。撑开后的墨迹宽 = `LineBox::width + extra * gaps`，
-    /// 它就是 `ink_width` 的来源，也让命中夹取知道这一行铺得到哪。
+    /// 这一行一共几处隙。
     pub gaps: u32,
+    /// RTL 行的片段已按视觉序（从右往左）摆好，余量要往左摊 —— 位移取负号。
+    /// 绘制、命中、选区都走同一个 `shift`，所以只在这里翻一次符号。
+    pub rtl: bool,
 }
 
 impl Justify {
     /// 游标在 `cursor`（它之前的隙数）处的横向偏移（px，相对未对齐时的位置）。
     pub fn shift(&self, cursor: u32) -> f32 {
-        self.extra * cursor as f32
+        let amount = self.extra * cursor as f32;
+        if self.rtl { -amount } else { amount }
     }
 
     /// 处理完一个字符之后游标要加几。`Spaces` 档只在空格后加，`Chars` 档每个字符后都加。

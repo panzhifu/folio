@@ -489,3 +489,22 @@ fn collapsed_table_row_is_removed_from_the_grid() {
     assert_eq!(got[0].1, 0.0);
     assert!(got[1].1 > 0.0, "丙紧跟在甲下面，没有给乙留空行");
 }
+
+/// 跨行格的缺口按各行已有高度比例摊，而不是均分：矮行长得少、高行长得多。
+#[test]
+fn rowspan_deficit_is_distributed_proportionally() {
+    // 右侧两行分别 1 字与 3 字（20 / 60），左侧跨两行的格塞 8 字（高 128）。
+    // 缺口 48 按比例摊：+12 / +36 → 行高 32 / 96，第二行顶部在 y=32 而不是 y=20。
+    let html = "<table style=\"width:400px\"><tr><td rowspan=\"2\" style=\"width:100px\">甲乙丙丁戊己庚辛</td><td style=\"width:100px\">字</td></tr><tr><td style=\"width:100px\">字字字</td></tr></table>";
+    let (dom, laid) = typeset(html, "", 400.0);
+    let right: Vec<(f32, f32)> = cells(&dom, &laid)
+        .into_iter()
+        .filter(|(x, _, _, _)| *x >= 100.0)
+        .map(|(_, y, _, h)| (y, h))
+        .collect();
+    assert_eq!(right.len(), 2);
+    assert!(
+        right[1].0 > right[0].0 + 25.0,
+        "高行分到更多缺口：{right:?}"
+    );
+}

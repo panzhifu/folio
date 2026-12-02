@@ -185,8 +185,8 @@ impl<'a> Ctx<'a> {
                 width: cell_w,
             });
         }
-        // 行高：单行格先定自然高，再让跨行格把缺口**均摊**进去（CSS 按比例摊，这里均分）。
-        // 跨行格按 rowspan 从小到大处理，这样小的先撑、大的拿到的是已经撑过的行高。
+        // 行高：单行格先定自然高，再让跨行格把缺口按各行已有高度**比例**摊进去
+        // （CSS §17.5.3；全是 0 时退回均分）。跨行格按 rowspan 从小到大处理。
         let row_count = grid.slots.len().max(1);
         let mut row_h = vec![0.0f32; row_count];
         for slot in &placed {
@@ -207,9 +207,14 @@ impl<'a> Ctx<'a> {
             let have: f32 = row_h[start..end].iter().sum();
             let deficit = placed[index_].height - have;
             if deficit > 0.0 {
-                let share = deficit / (end - start) as f32;
+                let span = end - start;
+                let total_h: f32 = row_h[start..end].iter().sum();
                 for height in &mut row_h[start..end] {
-                    *height += share;
+                    *height += if total_h > 0.0 {
+                        deficit * *height / total_h
+                    } else {
+                        deficit / span as f32
+                    };
                 }
             }
         }

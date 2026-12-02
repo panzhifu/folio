@@ -23,8 +23,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Context, Render, Styled, TestAppContext, div, px, size,
 };
 
-/// 一个只占满窗口的空视图。这些用例要的是**窗口**（度量与视口都挂在窗口上），
-/// 界面内容无关，所以给它最小的那一副。
+/// 只占满窗口的空视图：这些用例要的是**窗口**（度量与视口挂在上面），界面内容无关。
 struct Blank;
 
 impl Render for Blank {
@@ -43,7 +42,7 @@ fn window(cx: &mut TestAppContext, width: f32, height: f32) -> AnyWindowHandle {
         .into()
 }
 
-/// 两端对齐摊开的位移也要推图片：文本靠 `justify_shift` 在绘制时推，图片没有那一层，漏掉就被挤到左边。
+/// 两端对齐的位移也要推图片：文本靠 `justify_shift` 推，图片没有那层，漏掉就被挤到左边。
 #[test]
 fn a_justified_line_pushes_an_inline_image_with_its_text() {
     use super::inline_image_x;
@@ -52,6 +51,7 @@ fn a_justified_line_pushes_an_inline_image_with_its_text() {
         extra: 4.0,
         mode: JustifyMode::Chars,
         gaps: 10,
+        rtl: false,
     };
     assert_eq!(inline_image_x(100.0, 2.0, Some(justify), 3), 114.0);
     assert_eq!(inline_image_x(100.0, 2.0, None, 3), 102.0);

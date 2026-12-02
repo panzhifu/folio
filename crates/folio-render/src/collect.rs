@@ -29,7 +29,7 @@ use super::wrap::{
     hard_lines, hyphen_break_banned, orig_of, scan_by_char, scan_by_word, trim_end_spaces,
 };
 pub(crate) use atoms::{
-    PlacedFloat, Slot, bleeds_wide, fills_the_screen, first_letter_norm, has_image, is_cjk_break,
+    PlacedFloat, Slot, bleeds_wide, break_banned, fills_the_screen, first_letter_norm, has_image,
     picture_src, single_image, svg_aspect, text_len_in,
 };
 use folio_format::css::computed::{
@@ -1875,11 +1875,13 @@ impl<'a> Ctx<'a> {
                     .map(|(ix, _)| hard.start + ix)
                     .collect()
             } else {
+                // `hyphens: none` 摘连字符断点；`keep-all` 摘 CJK 之间的断点。
+                let keep_all = style.word_break == WordBreak::KeepAll;
+                let text = &collected.text;
                 linebreaks(slice)
                     .filter(|(ix, _)| *ix > 0 && *ix < slice.len())
                     .map(|(ix, _)| hard.start + ix)
-                    // `hyphens: none` 摘连字符断点；`keep-all` 摘 CJK 之间的断点。
-                    .filter(|at| !hyphen_break_banned(&collected.text, *at, style.hyphens) && !(style.word_break == WordBreak::KeepAll && is_cjk_break(&collected.text, *at)))
+                    .filter(|at| !break_banned(text, *at, style.hyphens, keep_all))
                     .collect()
             };
             // ruby 容器不许拆开排到两行上：落在容器**内部**的断点全部摘掉，起止两边留着
@@ -2184,11 +2186,8 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// 这一行要不要两端对齐、怎么摊。返回 `None` = 不对齐（左/右/中 / 段末 / `<br>` / RTL /
-/// 没有余量 / 没有可摊的隙）。
-///
-/// 摊法只有两句（与 [`Justify`] 一致）：某字符的 x 偏移 = `extra × 它之前的隙数`；
-/// `Spaces` 数空格，`Chars` 数字符。**绘制、命中、选区三处按同一句各走一遍片段**。
+/// 两端对齐方案：不对齐（左/右/中、段末、`<br>`、无余量）时返回 `None`。
+/// 摊法 `extra × 之前的隙数`，绘制/命中/选区同走这一句。
 fn justify_plan(
     style: &ComputedStyle,
     hard_end: bool,
@@ -2197,8 +2196,8 @@ fn justify_plan(
     chars: u32,
     spaces: u32,
 ) -> Option<Justify> {
-    // RTL 的余量摊开方向与空隙计数都反，一期不做（已知边界）。
-    if hard_end || style.direction.is_rtl() || style.text_align != TextAlign::Justify {
+    // RTL 余量按视觉序从右往左摊，位移在 Justify::shift 里取负号。
+    if hard_end || style.text_align != TextAlign::Justify {
         return None;
     }
     if style.text_justify == TextJustify::None {
@@ -2226,5 +2225,6 @@ fn justify_plan(
         extra: slack / gaps as f32,
         mode,
         gaps,
+        rtl: style.direction.is_rtl(),
     })
 }
