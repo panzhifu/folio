@@ -4,9 +4,21 @@
 
 use super::super::{BorderEdge, BorderStyle, ComputedStyle};
 use crate::css::value::{
-    BorderElement, border_target, border_width_px, box_side_px, four_of, parse_border_style,
-    parse_color,
+    BorderElement, border_target, border_width_px, box_side_px, four_of, parse_border_radius,
+    parse_border_style, parse_color,
 };
+
+/// 四角长写落到 `border_radius` 的哪一格（CSS 角序：左上、右上、右下、左下）。
+/// 这是 `border*` 前缀分支认不出的三段尾巴，由 `apply` 在前缀之前单独转进来。
+fn radius_corner(property: &str) -> Option<usize> {
+    Some(match property {
+        "border-top-left-radius" => 0,
+        "border-top-right-radius" => 1,
+        "border-bottom-right-radius" => 2,
+        "border-bottom-left-radius" => 3,
+        _ => return None,
+    })
+}
 
 /// 边框一族的一条声明 → 写进 `style.border`。入口是 [`apply`] 里那条 `border` 前缀分支。
 pub(super) fn apply_border(
@@ -16,6 +28,14 @@ pub(super) fn apply_border(
     own: f32,
     root_px: f32,
 ) -> bool {
+    if let Some(corner) = radius_corner(property) {
+        // 长写只收一个长度/百分比，与简写共用同一套限制（负值、椭圆斜线整条作废）。
+        let Some(corners) = parse_border_radius(value, own, root_px) else {
+            return false;
+        };
+        style.border_radius[corner] = corners[corner];
+        return true;
+    }
     let Some((side, element)) = border_target(property) else {
         return false;
     };

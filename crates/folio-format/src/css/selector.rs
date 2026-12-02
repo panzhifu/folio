@@ -324,17 +324,34 @@ fn parse_complex(text: &str) -> Option<Complex> {
             continue;
         }
         // 伪元素挂在最右侧那个复合选择器之后，声明落在这个元素**之外**的一个盒上。
-        // 单冒号的 `:first-letter` 是遗留写法，这里不认 —— 认了就得在每个伪类名上
-        // 再判一次「它到底是不是伪元素」，而清单里的伪类一共才三个。
-        if c == ':' && cur.peek() == Some(':') {
-            cur.next();
-            let name = read_ident(&mut cur)?;
-            pseudo = match name.to_ascii_lowercase().as_str() {
-                "first-letter" => Some(PseudoElement::FirstLetter),
-                "before" => Some(PseudoElement::Before),
-                "after" => Some(PseudoElement::After),
-                _ => return None,
-            };
+        // 双冒号是现代写法；单冒号只认遗留的 `:first-letter`（转换器产出，
+        // 《Project Hail Mary》12 条 `.pcalibre*:first-letter`），其余单冒号仍是伪类。
+        if c == ':' {
+            if cur.peek() == Some(':') {
+                cur.next();
+                let name = read_ident(&mut cur)?;
+                pseudo = match name.to_ascii_lowercase().as_str() {
+                    "first-letter" => Some(PseudoElement::FirstLetter),
+                    "before" => Some(PseudoElement::Before),
+                    "after" => Some(PseudoElement::After),
+                    _ => return None,
+                };
+            } else {
+                // 试读 ident：只有 `first-letter` 当遗留伪元素收；认不出就退回游标，
+                // 交回下面的 parse_simple 按单冒号伪类处理（`link` / `hover` 等）。
+                let save = cur.at;
+                let name = read_ident(&mut cur);
+                if name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("first-letter"))
+                {
+                    pseudo = Some(PseudoElement::FirstLetter);
+                } else {
+                    cur.at = save;
+                    right.simples.push(parse_simple(&mut cur, c)?);
+                    continue;
+                }
+            }
             // 之后不许再挂选择器内容：`p::first-letter em` 在 CSS 里就是非法的。
             while let Some(rest) = cur.peek() {
                 if rest.is_whitespace() {

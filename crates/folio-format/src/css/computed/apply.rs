@@ -3,19 +3,21 @@
 mod border;
 pub(super) mod boxes;
 mod decor;
+mod enums;
 mod inherit;
 mod values;
 use border::apply_border;
+use enums::{apply_flex_wrap, apply_white_space, apply_word_break};
 pub(crate) use inherit::inherit_from;
 use values::*;
 pub(crate) use values::{apply_in_cascade_order, parse_inline_style};
 
 use super::{
     AlignContent, AlignItems, BackgroundClip, BorderStyle, BoxSizing, CellVAlign, ComputedStyle,
-    DecorationStyle, Direction, Display, FlexDirection, FlexWrap, Hyphens, InlineVAlign,
-    JustifyContent, JustifySelf, KNOWN_UNIMPLEMENTED, Length, ObjectFit, Overflow, Positioning,
-    RubyAlign, RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign, TextJustify, TextStroke,
-    TextTransform, Visibility, WhiteSpace, WordBreak,
+    DecorationStyle, Direction, Display, FlexDirection, Hyphens, InlineVAlign, JustifyContent,
+    JustifySelf, KNOWN_UNIMPLEMENTED, Length, ObjectFit, Overflow, Positioning, RubyAlign,
+    RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign, TextJustify, TextStroke,
+    TextTransform, Visibility,
 };
 use crate::css::Declaration;
 use crate::css::features;
@@ -212,9 +214,9 @@ pub(super) fn apply(
             set_px(value, own, root_px, &mut style.letter_spacing)
         }
         // 连字符。EPUB3 的样式表里三条拼法都见得到（`-webkit-` 是历史包袱，
-        // `-epub-` 是 EPUB 风格规范点名的那条），所以一起认，别把认得的写法
-        // 报成「不认识」。
-        "hyphens" | "-webkit-hyphens" | "-epub-hyphens" | "-moz-hyphens" => {
+        // `-epub-` 是 EPUB 风格规范点名的那条），`-moz-` / `-ms-` 是转换器带过来的
+        // 浏览器前缀（《Project Hail Mary》34 个元素写 `-ms-hyphens: auto`），一起认。
+        "hyphens" | "-webkit-hyphens" | "-epub-hyphens" | "-moz-hyphens" | "-ms-hyphens" => {
             match value.to_ascii_lowercase().as_str() {
                 "manual" => {
                     style.hyphens = Hyphens::Manual;
@@ -679,8 +681,7 @@ pub(super) fn apply(
             }
             _ => false,
         },
-        // `border-radius` 必须在 `border*` 那条前缀分支**之前**：否则它会被当作
-        // 「边名 + 要素名」的两段尾巴（`radius` 不是 width/style/color）判不认识。
+        // `border-radius` 须在 `border*` 前缀分支前，四角长写交 `apply_border` 角表支。
         "border-radius" => match parse_border_radius(value, own, root_px) {
             Some(corners) => {
                 style.border_radius = corners;
@@ -767,17 +768,7 @@ pub(super) fn apply(
             "column-reverse" => set(&mut style.flex_direction, FlexDirection::ColumnReverse),
             _ => false,
         },
-        "flex-wrap" => match value.to_ascii_lowercase().as_str() {
-            "nowrap" => {
-                style.flex_wrap = FlexWrap::NoWrap;
-                true
-            }
-            "wrap" => {
-                style.flex_wrap = FlexWrap::Wrap;
-                true
-            }
-            _ => false,
-        },
+        "flex-wrap" => apply_flex_wrap(style, value),
         "align-self" => match value.to_ascii_lowercase().as_str() {
             "auto" => {
                 style.align_self = None;
@@ -1201,39 +1192,8 @@ pub(super) fn apply(
             }
             _ => false,
         },
-        // `word-break`：只认 `normal` 与 `break-all`。`keep-all` 判不认识（见 [`WordBreak`]）。
-        "word-break" => match value.to_ascii_lowercase().as_str() {
-            "normal" => {
-                style.word_break = WordBreak::Normal;
-                true
-            }
-            "break-all" | "break-word" => {
-                // `break-word` 是 WebKit 旧写法，等价于 `overflow-wrap: break-word` +
-                // `word-break: normal`；这里折成 break-all 是最接近的既有断档。
-                style.word_break = WordBreak::BreakAll;
-                true
-            }
-            _ => false,
-        },
-        "white-space" => match value.to_ascii_lowercase().as_str() {
-            "normal" => {
-                style.white_space = WhiteSpace::Normal;
-                true
-            }
-            "pre" => {
-                style.white_space = WhiteSpace::Pre;
-                true
-            }
-            "pre-wrap" => {
-                style.white_space = WhiteSpace::PreWrap;
-                true
-            }
-            "nowrap" => {
-                style.white_space = WhiteSpace::Nowrap;
-                true
-            }
-            _ => false,
-        },
+        "word-break" => apply_word_break(style, value),
+        "white-space" => apply_white_space(style, value),
         "width" => set_length(value, own, root_px, &mut style.width),
         "height" => set_length(value, own, root_px, &mut style.height),
         "max-width" => set_length(value, own, root_px, &mut style.max_width),

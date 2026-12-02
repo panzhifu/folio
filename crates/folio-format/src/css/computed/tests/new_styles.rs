@@ -4,9 +4,82 @@
 
 use super::{author, style, tag};
 use crate::css::computed::{
-    BackgroundAxis, BackgroundEdge, BorderStyle, ColumnFill, ColumnSpan, Cursor, FontKerning,
-    FontSmoothing, FontStretch, Length, TextCombine, TextRendering,
+    BackgroundAxis, BackgroundEdge, BorderStyle, BreakWhen, ColumnFill, ColumnSpan, Cursor,
+    FontKerning, FontSmoothing, FontStretch, Hyphens, Length, TextCombine, TextRendering,
 };
+
+/// `ch` / `q` 单位：`ch` 按 0.5em 近似，`q` 是 1/4 mm 精确折算。
+#[test]
+fn ch_and_q_units_resolve() {
+    let page = author("<p>x</p>", "p { width: 2ch; height: 4q }");
+    let p = style(&page, tag(&page, "p"));
+    assert_eq!(p.width, Some(Length::Px(16.0)), "2ch = 2 × 0.5 × 16px");
+    assert_eq!(
+        p.height,
+        Some(Length::Px(4.0 * 96.0 / 25.4 / 4.0)),
+        "4q = 4 × 1/4mm"
+    );
+}
+
+/// `recto` / `verso` / `avoid-column` 折成已有的断页意图，不再计不认识。
+#[test]
+fn recto_verso_and_avoid_column_map_to_existing_break_modes() {
+    for (word, want) in [
+        ("recto", BreakWhen::Right),
+        ("verso", BreakWhen::Left),
+        ("avoid-column", BreakWhen::Avoid),
+    ] {
+        let css = format!("p {{ break-before: {word} }}");
+        let page = author("<p>x</p>", &css);
+        assert_eq!(style(&page, tag(&page, "p")).break_before, want, "{css}");
+        assert_eq!(page.styled.ignored, 0, "{css}");
+    }
+}
+
+/// `border-*-radius` 四角长写与简写共用同一份 `[Length;4]` 角表（CSS 角序：
+/// 左上/右上/右下/左下）；负值整条作废，已写过的角被后写覆盖。
+#[test]
+fn border_radius_longhands_write_the_corner_table() {
+    let page = author(
+        "<p>x</p>",
+        "p { border-radius: 1px; border-top-right-radius: 4px; border-bottom-left-radius: 6px }",
+    );
+    let p = style(&page, tag(&page, "p"));
+    assert_eq!(
+        p.border_radius,
+        [
+            Length::Px(1.0),
+            Length::Px(4.0),
+            Length::Px(1.0),
+            Length::Px(6.0),
+        ]
+    );
+    assert_eq!(page.styled.ignored, 0);
+
+    let bad = author("<p>x</p>", "p { border-top-left-radius: -1px }");
+    assert_eq!(bad.styled.ignored, 1, "负半径整条作废");
+}
+
+/// 转换器的 `-ms-hyphens` 前缀与标准 `hyphens` 同解：《Project Hail Mary》34 个元素写的
+/// 就是 `-ms-hyphens: auto`，漏掉它会被 css-gap 报成「不认识」。下游 `Auto` 暂按
+/// `Manual` 执行（无连字词典），这一格只钉「认得、写进样式、不计 ignored」。
+#[test]
+fn ms_hyphens_prefix_is_the_same_declaration() {
+    let page = author("<p>x</p>", "p { -ms-hyphens: auto }");
+    assert_eq!(style(&page, tag(&page, "p")).hyphens, Hyphens::Auto);
+    assert_eq!(page.styled.ignored, 0);
+
+    for prefix in ["", "-webkit-", "-epub-", "-moz-", "-ms-"] {
+        let css = format!("p {{ {prefix}hyphens: none }}");
+        let page = author("<p>x</p>", &css);
+        assert_eq!(
+            style(&page, tag(&page, "p")).hyphens,
+            Hyphens::None,
+            "{css}"
+        );
+        assert_eq!(page.styled.ignored, 0, "{css}");
+    }
+}
 
 /// `font-stretch` 九档关键字与百分比都按宽度档落字段；百分比按 CSS 边界就近折；
 /// 继承，越界整条作废。连续可变轴仍不在这一档表达。
@@ -334,7 +407,10 @@ fn object_position_parses_like_background_position() {
 
     let default = author("<img src='a.png'>", "");
     let img = style(&default, tag(&default, "img"));
-    assert_eq!(img.object_position, crate::css::computed::BackgroundPosition::center());
+    assert_eq!(
+        img.object_position,
+        crate::css::computed::BackgroundPosition::center()
+    );
 }
 
 /// 三值/四值 `background-position`：边缘关键字后的长度是这一边的内推量；
@@ -420,7 +496,9 @@ fn font_variant_longhands_fold_into_shaping_features() {
     );
     let features = style(&page, tag(&page, "i")).shaping_features();
     assert!(
-        features.iter().any(|(name, got)| name == "tnum" && *got == 0),
+        features
+            .iter()
+            .any(|(name, got)| name == "tnum" && *got == 0),
         "子级 normal 关掉继承来的 tnum：{features:?}"
     );
 
@@ -430,7 +508,9 @@ fn font_variant_longhands_fold_into_shaping_features() {
     );
     let features = style(&page, tag(&page, "p")).shaping_features();
     assert!(
-        features.iter().any(|(name, got)| name == "tnum" && *got == 1),
+        features
+            .iter()
+            .any(|(name, got)| name == "tnum" && *got == 1),
         "后写的长写覆盖前面的特性表：{features:?}"
     );
 }

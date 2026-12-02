@@ -1925,12 +1925,11 @@ fn every_border_style_is_accepted_and_unknown_words_are_counted() {
         style(&book, tag(&book, "p")).border[0].style,
         BorderStyle::Inset
     );
-    // `border-radius` 2026-10-29 接住了（底色那一块的圆角），不再是落差；
-    // 仍不接的是单角长手，见 `border_radius_keeps_percent_and_rejects_bad_values`。
+    // `border-radius` 与四角长手 2026-12-02 都已接住（底色那一块的圆角）。
     let radius = author("<p>正文</p>", "p { border-radius: 4px }");
-    assert_eq!(radius.styled.ignored, 0, "圆角已经接住，不许再算成落差");
+    assert_eq!(radius.styled.ignored, 0, "圆角已接住");
     let corner_longhand = author("<p>正文</p>", "p { border-top-left-radius: 4px }");
-    assert_eq!(corner_longhand.styled.ignored, 1, "单角长手仍不接");
+    assert_eq!(corner_longhand.styled.ignored, 0, "单角长手已接");
 }
 
 /// 背景色与边框都**不**继承（CSS 规定）；`transparent` 是「有这条声明、但不画」。
@@ -2813,8 +2812,7 @@ fn the_spacing_keywords_normal_reset_an_inherited_track() {
     assert_eq!(page.styled.ignored, 0);
 }
 
-/// `white-space` 四档各自成值；`pre` 与 `pre-wrap` 不再共用一个「保留」位，
-/// 继承按 CSS 传播。`pre-line` / `break-spaces` 仍判不认识。
+/// `white-space` 六档各自成值，继承按 CSS 传播；`pre-line` / `break-spaces` 已收。
 #[test]
 fn white_space_modes_are_distinct_and_inherited() {
     let page = author(
@@ -2828,10 +2826,12 @@ fn white_space_modes_are_distinct_and_inherited() {
     assert_eq!(style(&page, find("d")).white_space, WhiteSpace::Nowrap);
     assert_eq!(
         style(&page, find("e")).white_space,
-        WhiteSpace::PreWrap,
-        "不认识的值不改继承值"
+        WhiteSpace::PreLine,
+        "pre-line 单独成档"
     );
-    assert_eq!(page.styled.ignored, 1, "只有 `pre-line` 计不认识");
+    let spaces = author("<p>x</p>", "p { white-space: break-spaces }");
+    assert_eq!(style(&spaces, tag(&spaces, "p")).white_space, WhiteSpace::BreakSpaces);
+    assert_eq!(page.styled.ignored, 0, "六档都收");
 }
 
 /// `display: list-item` 是「画标记」那一档的唯一入口（UA 只给 `<li>`），
@@ -3269,7 +3269,7 @@ fn border_radius_expands_one_to_four_values() {
 }
 
 /// 百分比在层叠期**不折**（要等排版期拿到盒尺寸，与 `margin` 同一条口径）；
-/// 负值与椭圆的斜杠写法整条作废；四个长手还不在清单里，判不认识而不是半接。
+/// 负值与椭圆的斜杠写法整条作废；四角长手已收，与简写共用同一份角表。
 #[test]
 fn border_radius_keeps_percent_and_rejects_bad_values() {
     let page = author(
@@ -3285,8 +3285,8 @@ fn border_radius_keeps_percent_and_rejects_bad_values() {
     assert_eq!(page.styled.ignored, 2, "负值与椭圆写法各计一条");
     let longhand = author("<p>x</p>", "p { border-top-left-radius: 4px }");
     assert_eq!(
-        longhand.styled.ignored, 1,
-        "单角长手不在清单里：不许把它算成接住了"
+        longhand.styled.ignored, 0,
+        "单角长手落进角表，不再计不认识"
     );
 }
 
@@ -3441,7 +3441,7 @@ fn cursor_keywords_apply_and_unknown_ones_are_counted() {
 /// `word-break` 只收 `normal` / `break-all` 两个值，且**可继承**（书里在 `<body>` 上写一次）。
 /// `keep-all` 判不认识 —— 它要的是「中文也不许逐字断」，与我们的断行模型相反。
 #[test]
-fn word_break_takes_two_values_and_inherits() {
+fn word_break_takes_three_values_and_inherits() {
     let page = author("<div><p>x</p></div>", "div { word-break: break-all }");
     assert_eq!(
         style(&page, tag(&page, "p")).word_break,
@@ -3450,11 +3450,11 @@ fn word_break_takes_two_values_and_inherits() {
     );
     assert_eq!(page.styled.ignored, 0);
     let keep = author("<p>x</p>", "p { word-break: keep-all }");
-    assert_eq!(keep.styled.ignored, 1, "`keep-all` 判不认识");
+    assert_eq!(keep.styled.ignored, 0, "`keep-all` 已收");
     assert_eq!(
         style(&keep, tag(&keep, "p")).word_break,
-        WordBreak::Normal,
-        "认不出的值不改已有值"
+        WordBreak::KeepAll,
+        "CJK 之间不给软断点"
     );
     use std::hash::{Hash, Hasher};
     let hash = |s: &ComputedStyle| {

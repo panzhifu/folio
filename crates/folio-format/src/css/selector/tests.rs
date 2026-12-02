@@ -100,6 +100,9 @@ fn parses_the_supported_forms() {
         ":nth-child(+ 2 n - 1)",
         "p::first-letter",
         "body > p.intro::first-letter",
+        // 遗留单冒号写法只收 first-letter（转换器产出）。
+        "p:first-letter",
+        "body > p.intro:first-letter",
         "a, b > c",
     ] {
         assert!(Selector::parse(text).is_some(), "应能解析 {text:?}");
@@ -129,12 +132,12 @@ fn rejects_constructs_outside_the_subset() {
         ":nth-child(nn)",
         ":nth-last-child(2)",
         ":nth-of-type(2)",
-        // 伪元素：接 `::first-letter` / `::before` / `::after`，其余构造不接。
-        // 单冒号的遗留写法也不接 —— 接了就得给每个伪类名再判一次「它是不是伪元素」。
-        "p:first-letter",
+        // 伪元素：接 `::first-letter` / `::before` / `::after` 与遗留单冒号
+        // `:first-letter`；其余构造不接。状态伪类仍是单冒号，但不许当伪元素。
         "p::first-letter em",
         "::first-letter",
         "p::hover",
+        "p:first-line",
     ] {
         assert!(Selector::parse(text).is_none(), "不该接受 {text:?}");
     }
@@ -206,6 +209,21 @@ fn pseudo_element_specificity_counts_as_one_type() {
         sel("p::first-letter").specificity(),
         sel("p em").specificity(),
         "两个 type 级的东西该同级"
+    );
+}
+
+/// 遗留单冒号 `:first-letter` 与双冒号是同一条伪元素：声明落首字符那个盒，
+/// specificity 也该同级 —— 转换器产出的 `.pcalibre1:first-letter` 就靠它。
+#[test]
+fn legacy_single_colon_first_letter_is_the_same_pseudo_element() {
+    let dom = parse_dom("<p>文</p><h1>题</h1>");
+    let p = find(&dom, "p");
+    let cap = sel("p:first-letter");
+    assert!(!cap.matches(&dom, p), "元素自己不该拿到首字符的声明");
+    assert!(cap.matches_pseudo(&dom, p, Some(PseudoElement::FirstLetter)));
+    assert_eq!(
+        sel("p:first-letter").specificity(),
+        sel("p::first-letter").specificity()
     );
 }
 

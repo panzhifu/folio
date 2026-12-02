@@ -29,8 +29,8 @@ use super::wrap::{
     hard_lines, hyphen_break_banned, orig_of, scan_by_char, scan_by_word, trim_end_spaces,
 };
 pub(crate) use atoms::{
-    PlacedFloat, Slot, bleeds_wide, fills_the_screen, first_letter_norm, has_image, picture_src,
-    single_image, svg_aspect, text_len_in,
+    PlacedFloat, Slot, bleeds_wide, fills_the_screen, first_letter_norm, has_image, is_cjk_break,
+    picture_src, single_image, svg_aspect, text_len_in,
 };
 use folio_format::css::computed::{
     CellVAlign, Clear, ComputedStyle, Direction, Display, Float, Length, Positioning, StyledDom,
@@ -1878,8 +1878,8 @@ impl<'a> Ctx<'a> {
                 linebreaks(slice)
                     .filter(|(ix, _)| *ix > 0 && *ix < slice.len())
                     .map(|(ix, _)| hard.start + ix)
-                    // `hyphens: none` 的书不许在连字符处断，所以把那一批断点摘掉。
-                    .filter(|at| !hyphen_break_banned(&collected.text, *at, style.hyphens))
+                    // `hyphens: none` 摘连字符断点；`keep-all` 摘 CJK 之间的断点。
+                    .filter(|at| !hyphen_break_banned(&collected.text, *at, style.hyphens) && !(style.word_break == WordBreak::KeepAll && is_cjk_break(&collected.text, *at)))
                     .collect()
             };
             // ruby 容器不许拆开排到两行上：落在容器**内部**的断点全部摘掉，起止两边留着

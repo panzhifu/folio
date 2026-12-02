@@ -48,6 +48,18 @@ impl PlacedFloat {
     }
 }
 
+/// `word-break: keep-all` 判据：断点两侧都是 CJK 时摘掉这个软断机会。
+/// 只按字符类别判断，不做韩文音节合成 —— 这一档的用法是混排里不许拆 CJK 词组。
+pub(crate) fn is_cjk_break(text: &str, at: usize) -> bool {
+    let before = text[..at].chars().next_back();
+    let after = text[at..].chars().next();
+    matches!((before, after), (Some(b), Some(a)) if is_cjk(b) && is_cjk(a))
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}')
+}
+
 /// `::first-letter` 涵盖的那一段字节区间：从段首起，到第一个硬行里第一个**字母单元**
 /// 结束（数字也算 —— 浏览器给 `1984` 的首字符就是那个 `1`）。紧贴首字母的标点按 CSS
 /// 也在这个盒里（`「開」` 的引号），而它们本来就被这一段涵盖了，不必再往回找一遍。

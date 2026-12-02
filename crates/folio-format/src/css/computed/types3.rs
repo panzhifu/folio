@@ -23,12 +23,13 @@ impl FlexDirection {
     }
 }
 
-/// `flex-wrap`：主轴放不下时是否换行。
+/// `flex-wrap`：主轴放不下时是否换行。`WrapReverse` 与 `Wrap` 同序装箱，交叉轴整叠反转。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FlexWrap {
     #[default]
     NoWrap,
     Wrap,
+    WrapReverse,
 }
 
 /// `justify-self`：grid 子项在自身格子里的**行内轴**对齐。初值 `auto` 按 stretch 处理。

@@ -372,9 +372,11 @@ pub enum RubyPosition {
 
 /// `white-space`：源码空白怎么折叠、保留，以及段内能不能软折行。
 ///
-/// 这一版接四档：初值 `normal`（折叠空白、允许折行）、`nowrap`（折叠空白、不折行）、
-/// `pre`（保留空白与硬换行、不折行）与 `pre-wrap`（保留空白与硬换行、仍允许软折行）。
-/// `pre-line` / `break-spaces` 没对应物，仍判不认识。
+/// 接六档：`normal`（折叠空白、允许折行）、`nowrap`（折叠、不折）、`pre`（全保留、
+/// 不折）、`pre-wrap`（全保留、仍软折）、`pre-line`（折叠空格但保留源码硬换行、
+/// 仍软折）与 `break-spaces`（同 `pre-wrap`，行尾空白也占位）。
+/// `pre-line` 的空格折叠与 `break-spaces` 的行尾空白占位目前按最接近的既有档近似：
+/// 前者走 `normal` 的折叠、硬换行由 `hard_lines` 保留；后者走 `pre-wrap`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum WhiteSpace {
     #[default]
@@ -382,12 +384,14 @@ pub enum WhiteSpace {
     Nowrap,
     Pre,
     PreWrap,
+    PreLine,
+    BreakSpaces,
 }
 
 impl WhiteSpace {
     /// 是否逐字符保留空白（含连续空格与源码换行），不做折叠。
     pub fn preserves(self) -> bool {
-        matches!(self, Self::Pre | Self::PreWrap)
+        matches!(self, Self::Pre | Self::PreWrap | Self::BreakSpaces)
     }
 
     /// 是否禁止段内软折行。硬换行（`<br>` 与 `pre` 里的源码换行）照常生效。
@@ -398,14 +402,15 @@ impl WhiteSpace {
 
 /// `word-break`：拉丁词内部能不能断。
 ///
-/// 只两档：`normal`（初值，词只能在空格/连字符处断）与 `break-all`（任意字符之间都能断）。
-/// `keep-all`（不许在 CJK 之间断）没收 —— 中文书的正文靠逐字断行，那条是给韩文/混排用的，
-/// 本机语料 0 处，判不认识比猜错好。
+/// 三档：`normal`（初值，词在空格/连字符处断）、`break-all`（任意字符之间都能断）与
+/// `keep-all`（CJK 之间不给软断点，韩文/混排的写法；词边界仍可断）。CJK 逐字断行
+/// 仍由 UAX #14 提供，`keep-all` 只把 CJK 之间的那几处摘掉。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum WordBreak {
     #[default]
     Normal,
     BreakAll,
+    KeepAll,
 }
 
 /// `text-shadow` 的一层影子：位移 + 模糊半径 + 颜色。

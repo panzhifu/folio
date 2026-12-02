@@ -117,17 +117,17 @@ pub(super) fn parse_clear(value: &str) -> Option<Clear> {
 
 /// `break-before` / `break-after` 的取值。
 ///
-/// `recto` / `verso` / `avoid-column` 与 `avoid` 都按不支持计数，不悄悄当成 `auto`：
-/// `avoid` 从前被记成 `Applied` 却没有任何消费者，那是把「没做」记成「做了」。
+/// `recto` / `verso` 分别折成 `Right` / `Left`（分页器按页号奇偶补空页，语义相同）；
+/// `avoid-column` 折成 `Avoid`（引擎不在栏边界拆块，等价于「尽量别在栏处断」）。
 /// `break-inside: avoid` 是另一条路，落在 `break_inside_avoid` 上并被分片器读。
 pub(super) fn parse_break_when(value: &str) -> Option<BreakWhen> {
     match value.to_ascii_lowercase().as_str() {
         "auto" => Some(BreakWhen::Auto),
         "page" => Some(BreakWhen::Page),
-        "left" => Some(BreakWhen::Left),
-        "right" => Some(BreakWhen::Right),
+        "left" | "verso" => Some(BreakWhen::Left),
+        "right" | "recto" => Some(BreakWhen::Right),
         "always" => Some(BreakWhen::Always),
-        "avoid" => Some(BreakWhen::Avoid),
+        "avoid" | "avoid-column" => Some(BreakWhen::Avoid),
         _ => None,
     }
 }
@@ -191,10 +191,8 @@ pub(super) fn sub_shift(font_size: f32) -> f32 {
 /// - `<length>` → 直接按长度；`<percentage>` → 按 CSS 相对**自己的 line-height**
 ///   （`line_height` 是倍数，所以基准是 `font_size × line_height`）。
 /// - `top` / `bottom` / `middle` / `text-top` / `text-bottom` → 返回 `None`：
-///   `text-top` / `text-bottom` 由 `apply` 先一步收成 `InlineVAlign`（对齐父盒字体的
-///   上下沿，要排版层的度量才折得动），不会走到这里；`top` / `bottom` / `middle` 要对齐
-///   整条行盒，一期不折成这个数，并且按不认识计数 —— 悄悄当 0 会把作者的上标写成正常
-///   位置还查不出来。
+///   这五档都由 `apply` 先一步收成 `InlineVAlign`（要排版层度量），不会走到这里。
+///   悄悄当 0 会把行盒对齐写成正常基线，还查不出来 —— 宁可返回 `None`。
 pub(super) fn parse_baseline_shift(
     value: &str,
     own: f32,
@@ -494,8 +492,7 @@ pub(super) fn parse_border_radius(
 /// - `currentcolor` 存成 `None`，绘制层落本 run 的文字色 —— 那正是 CSS 的语义，
 ///   不需要一个哨兵值。
 ///
-/// 模糊半径不许为负；`transparent` 这一档暂不收（[`Color`] 没有 alpha 通道，
-/// 存成不透明黑会把影子画成一块实心，比承认没接更难查）。
+/// 模糊半径不许为负；颜色走统一的 [`parse_color`]，`transparent` 存成 alpha=0。
 pub(super) fn parse_text_shadow(
     value: &str,
     font_size: f32,
@@ -758,17 +755,18 @@ pub(super) fn length_px(value: &str, font_size: f32, root_font_size: f32) -> Opt
     if v.is_empty() || v == "auto" || v.starts_with("calc(") || v.ends_with('%') {
         return None;
     }
-    // `rem` 必须排在 `em` 前面，否则 `1rem` 会被当成 `1r` + `em` 的后缀。
-    // `ex` 排在 `em` 前面同理（`1ex` 不能被当成 `1` + `x`）。`ch` / `q` 还不收（语料 0 处）。
+    // `rem` / `ex` 排在 `em` 前，避免 `1rem` 被切成 `1r`+`em`、`1ex` 切成 `1`+`ex`。
     let (number, unit) = [
         ("rem", "rem"),
         ("ex", "ex"),
+        ("ch", "ch"),
         ("px", "px"),
         ("pt", "pt"),
         ("pc", "pc"),
         ("in", "in"),
         ("cm", "cm"),
         ("mm", "mm"),
+        ("q", "q"),
         ("em", "em"),
     ]
     .into_iter()
@@ -782,17 +780,19 @@ pub(super) fn length_px(value: &str, font_size: f32, root_font_size: f32) -> Opt
         "in" => n * 96.0,
         "cm" => n * 96.0 / 2.54,
         "mm" => n * 96.0 / 25.4,
+        "q" => n * 96.0 / 25.4 / 4.0,
         "em" => n * font_size,
         "rem" => n * root_font_size,
-        // `ex` 是当前字体的 x-height。拿不到真度量，按 `0.5em` 近似 —— 这也是
-        // 多数无衬线体的实测值（The Riddle 那本书用 `padding-left: 7.5ex` 缩进诗行）。
-        "ex" => n * font_size * 0.5,
+        "ex" | "ch" => n * font_size * 0.5,
         _ => return None,
     })
 }
 
 pub(super) fn parse_color(value: &str) -> Option<Color> {
     let v = value.trim().to_ascii_lowercase();
+    if v == "transparent" {
+        return Some(Color(0, 0, 0, 0));
+    }
     if let Some(hex) = v.strip_prefix('#') {
         let parts: Vec<u32> = match hex.len() {
             3 => hex

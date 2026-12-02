@@ -29,6 +29,7 @@ pub(super) struct Item {
 /// `nowrap` 永远只给一行（哪怕超宽 —— 交给 shrink 处理）。`wrap` 贪心装箱：
 /// 只要把下一项加进来（连它前面的缝）还放得下就放，否则另起一行。
 /// 单项就超过主轴可用宽时，它自己独占一行（不让它和别人挤，也不为它折行）。
+/// `wrap-reverse` 用同一套装箱，只在返回前反转行序（交叉轴反过来，行内顺序不动）。
 pub(super) fn wrap_lines(items: &[Item], main: f32, gap: f32, wrap: FlexWrap) -> Vec<Vec<usize>> {
     if items.is_empty() {
         return Vec::new();
@@ -58,6 +59,9 @@ pub(super) fn wrap_lines(items: &[Item], main: f32, gap: f32, wrap: FlexWrap) ->
     }
     if !current.is_empty() {
         lines.push(current);
+    }
+    if wrap == FlexWrap::WrapReverse {
+        lines.reverse();
     }
     lines
 }
@@ -243,6 +247,17 @@ mod tests {
             vec![vec![0, 1], vec![2]],
             "60+10+60=130 放得下，第三个另起一行"
         );
+    }
+
+    #[test]
+    fn wrap_reverse_reverses_the_cross_axis_line_order() {
+        let items = [
+            item(60.0, 0.0, 1.0),
+            item(60.0, 0.0, 1.0),
+            item(60.0, 0.0, 1.0),
+        ];
+        let lines = wrap_lines(&items, 140.0, 10.0, FlexWrap::WrapReverse);
+        assert_eq!(lines, vec![vec![2], vec![0, 1]], "行序反转，行内顺序不动");
     }
 
     #[test]

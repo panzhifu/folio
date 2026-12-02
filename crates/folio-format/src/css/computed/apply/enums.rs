@@ -1,0 +1,76 @@
+//! 枚举类短属性的解析辅助：flex-wrap / word-break / white-space。
+//!
+//! 从 `css::computed::apply` 切出来只因为 apply.rs 贴着行数基线；这些属性
+//! 都是「一个关键字→一个枚举档」的短 match，放进这里不掺杂布局语义。
+
+use super::super::{ComputedStyle, FlexWrap, WhiteSpace, WordBreak};
+
+/// `flex-wrap`：`wrap-reverse` 与 `wrap` 共用装箱，差别在交叉轴反序，留给排版层。
+pub(super) fn apply_flex_wrap(style: &mut ComputedStyle, value: &str) -> bool {
+    match value.to_ascii_lowercase().as_str() {
+        "nowrap" => {
+            style.flex_wrap = FlexWrap::NoWrap;
+            true
+        }
+        "wrap" => {
+            style.flex_wrap = FlexWrap::Wrap;
+            true
+        }
+        "wrap-reverse" => {
+            style.flex_wrap = FlexWrap::WrapReverse;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `word-break`：`break-word` 是 WebKit 旧写法，折成最接近的既有断档；
+/// `keep-all` 告诉排版层摘掉 CJK 之间的软断机会（见 `is_cjk_break`）。
+pub(super) fn apply_word_break(style: &mut ComputedStyle, value: &str) -> bool {
+    match value.to_ascii_lowercase().as_str() {
+        "normal" => {
+            style.word_break = WordBreak::Normal;
+            true
+        }
+        "break-all" | "break-word" => {
+            style.word_break = WordBreak::BreakAll;
+            true
+        }
+        "keep-all" => {
+            style.word_break = WordBreak::KeepAll;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `white-space` 六档；`pre-line` / `break-spaces` 的近似口径见 `WhiteSpace` 文档。
+pub(super) fn apply_white_space(style: &mut ComputedStyle, value: &str) -> bool {
+    match value.to_ascii_lowercase().as_str() {
+        "normal" => {
+            style.white_space = WhiteSpace::Normal;
+            true
+        }
+        "pre" => {
+            style.white_space = WhiteSpace::Pre;
+            true
+        }
+        "pre-wrap" => {
+            style.white_space = WhiteSpace::PreWrap;
+            true
+        }
+        "nowrap" => {
+            style.white_space = WhiteSpace::Nowrap;
+            true
+        }
+        "pre-line" => {
+            style.white_space = WhiteSpace::PreLine;
+            true
+        }
+        "break-spaces" => {
+            style.white_space = WhiteSpace::BreakSpaces;
+            true
+        }
+        _ => false,
+    }
+}
