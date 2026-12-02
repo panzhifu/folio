@@ -478,3 +478,14 @@ fn border_spacing_opens_gaps_between_cells() {
         "塌陷模式下 border-spacing 被忽略"
     );
 }
+
+/// `visibility: collapse` 落在表格行上时整行从网格抽掉，后面的行补上来。
+#[test]
+fn collapsed_table_row_is_removed_from_the_grid() {
+    let html = "<table><tr><td>甲</td></tr><tr style=\"visibility:collapse\"><td>乙</td></tr><tr><td>丙</td></tr></table>";
+    let (dom, laid) = typeset(html, "", 200.0);
+    let got = cells(&dom, &laid);
+    assert_eq!(got.len(), 2, "塌陷行整行没了，只剩甲与丙");
+    assert_eq!(got[0].1, 0.0);
+    assert!(got[1].1 > 0.0, "丙紧跟在甲下面，没有给乙留空行");
+}

@@ -20,7 +20,7 @@
 //! - 量固有宽时，格子的**百分比**左右内边距按 0 折 —— 那时还没有列宽可当基准。
 //!   绝对长度与 `em` 照常算。
 
-use folio_format::css::computed::{BorderStyle, Display, StyledDom};
+use folio_format::css::computed::{BorderStyle, Display, StyledDom, Visibility};
 use folio_format::dom::{Dom, NodeId};
 
 /// 一格：它从哪一列起、跨几列几行。
@@ -55,6 +55,13 @@ pub(super) struct Grid {
 /// 标准做法，否则跨行格会把后面的格挤到错列。
 pub(super) fn collect_grid(dom: &Dom, styles: &StyledDom, table: NodeId) -> Grid {
     let display_of = |node: NodeId| styles.get(node).map(|s| s.display);
+    // CSS `visibility: collapse` 落在表格行/行组上时按 `display:none` 处理：整行从网格
+    // 抽掉（普通元素上仍按 `hidden` 占位、只是不绘制，见 `collect.rs`）。
+    let collapsed = |node: NodeId| {
+        styles
+            .get(node)
+            .is_some_and(|s| s.visibility == Visibility::Collapse)
+    };
     let mut raw: Vec<Vec<NodeId>> = Vec::new();
     // 浏览器会在 `display: table` 下把直接挂着的 cell 包进一个**匿名行**；行组里
     // 直接挂着的 cell 也一样。不补这一层，`<div style="display:table"><div
@@ -65,16 +72,23 @@ pub(super) fn collect_grid(dom: &Dom, styles: &StyledDom, table: NodeId) -> Grid
         match display_of(child) {
             Some(Display::TableRow) => {
                 flush_row(&mut raw, &mut anonymous);
-                raw.push(cells_of(dom, &display_of, child));
+                if !collapsed(child) {
+                    raw.push(cells_of(dom, &display_of, child));
+                }
             }
             Some(Display::TableRowGroup) => {
                 flush_row(&mut raw, &mut anonymous);
+                if collapsed(child) {
+                    continue;
+                }
                 let mut group_cells: Option<Vec<NodeId>> = None;
                 for row in dom.element_children(child) {
                     match display_of(row) {
                         Some(Display::TableRow) => {
                             flush_row(&mut raw, &mut group_cells);
-                            raw.push(cells_of(dom, &display_of, row));
+                            if !collapsed(row) {
+                                raw.push(cells_of(dom, &display_of, row));
+                            }
                         }
                         Some(Display::TableCell) => {
                             group_cells.get_or_insert_with(Vec::new).push(row);

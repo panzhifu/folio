@@ -107,23 +107,77 @@ fn columns_for(weights: &[f32], target: f32) -> usize {
     columns
 }
 
-/// `column-fill: balance`：二分「能装进 `count` 栏」的最小目标高，再按它装栏。
-///
-/// 单元不跨栏拆，所以下界是单个最高单元；32 轮足够把区间收到亚像素。
-/// 与贪心按「总高 ÷ 栏数」装相比，这一档在单元高矮不一时真会挪那几个矮单元。
+/// `column-fill: balance`：把 `n` 个单元按文档序切成至多 `count` 段连续区间，
+/// 最小化最长那栏的高度。单元不跨栏拆，所以这正是「连续分段最小化最大段和」，
+/// 用 DP 精确求解（O(n²·count)）；单元数超过阈值时退回二分贪心，避免大章卡顿。
+const DP_LIMIT: usize = 64;
+
 fn balanced(weights: &[f32], count: u16) -> Vec<Vec<usize>> {
+    let n = weights.len();
+    let k = count as usize;
+    if n <= DP_LIMIT {
+        return balanced_dp(weights, k);
+    }
+    // 大章仍走二分贪心：单元按序进栏，栏高差一截是文档记下的降级。
     let total: f32 = weights.iter().sum();
     let tallest = weights.iter().copied().fold(0.0f32, f32::max);
     let (mut lo, mut hi) = (tallest, total.max(tallest));
     for _ in 0..32 {
         let mid = (lo + hi) * 0.5;
-        if columns_for(weights, mid) <= count as usize {
+        if columns_for(weights, mid) <= k {
             hi = mid;
         } else {
             lo = mid;
         }
     }
     pack(weights, hi, count)
+}
+
+/// 前缀和：一次算出 `[0..i)` 的单元高之和。
+fn prefix_sums(weights: &[f32]) -> Vec<f32> {
+    let mut sums = Vec::with_capacity(weights.len() + 1);
+    sums.push(0.0);
+    for &w in weights {
+        let last = *sums.last().unwrap();
+        sums.push(last + w);
+    }
+    sums
+}
+
+/// 连续分段的精确 DP：`best[c][i]` = 前 `i` 个单元分到 `c` 栏时的最小「最大栏高」，
+/// `split[c][i]` 记下第 `c` 栏的起点用于回溯。允许空栏（单元数少于栏数）。
+fn balanced_dp(weights: &[f32], k: usize) -> Vec<Vec<usize>> {
+    let n = weights.len();
+    let sums = prefix_sums(weights);
+    let k = k.max(1);
+    let inf = f32::INFINITY;
+    let mut best = vec![vec![inf; n + 1]; k + 1];
+    let mut split = vec![vec![0usize; n + 1]; k + 1];
+    best[0][0] = 0.0;
+    for c in 1..=k {
+        for i in 0..=n {
+            // j 是这一栏的起点（0..=i），本栏高 = sums[i] - sums[j]。
+            for j in 0..=i {
+                let h = sums[i] - sums[j];
+                let cost = best[c - 1][j].max(h);
+                if cost < best[c][i] {
+                    best[c][i] = cost;
+                    split[c][i] = j;
+                }
+            }
+        }
+    }
+    // 回溯：从 (k, n) 往前切；若切点没动说明空栏，跳过继续。
+    let mut columns: Vec<Vec<usize>> = (0..k).map(|_| Vec::new()).collect();
+    let mut i = n;
+    for c in (1..=k).rev() {
+        let j = split[c][i];
+        if j < i {
+            columns[c - 1].extend(j..i);
+        }
+        i = j;
+    }
+    columns
 }
 
 #[cfg(test)]
@@ -186,15 +240,15 @@ mod tests {
     /// `balance` 找「能装进 N 栏的最小目标高」，单元高矮不一时会挪矮的那几个。
     #[test]
     fn balance_evens_out_the_tallest_column() {
-        // 5 个 60：最优最大栏高 180（3+2 格），不是按 150 的 2+3。
+        // 5 个 60：最优最大栏高 180（2+3 或 3+2 同分），DP 取靠前的切点。
         assert_eq!(
             balance(&[60.0; 5], 2, ColumnFill::Balance),
-            vec![vec![0, 1, 2], vec![3, 4]]
+            vec![vec![0, 1], vec![2, 3, 4]]
         );
-        // 100×3：最优最大栏高 200。
+        // 100×3：最优最大栏高 200，DP 取靠前的切点。
         assert_eq!(
             balance(&[100.0; 3], 2, ColumnFill::Balance),
-            vec![vec![0, 1], vec![2]]
+            vec![vec![0], vec![1, 2]]
         );
         // 高矮不一时矮的那个跟着高的走，不按总高均分切开。
         assert_eq!(
@@ -204,5 +258,13 @@ mod tests {
         // 空表同样给空栏。
         let want: Vec<Vec<usize>> = vec![vec![], vec![], vec![]];
         assert_eq!(balance(&[], 3, ColumnFill::Balance), want);
+    }
+
+    /// 贪心会把矮单元堆到最后一栏撑高；DP 连续分段找到更平的切点。
+    #[test]
+    fn balance_dp_beats_greedy_on_uneven_units() {
+        // 目标 = 220/2 = 110，贪心：[70] / [60,50,40]=150；DP：[70,60]=130 / [50,40]=90。
+        let cols = balance(&[70.0, 60.0, 50.0, 40.0], 2, ColumnFill::Balance);
+        assert_eq!(cols, vec![vec![0, 1], vec![2, 3]]);
     }
 }

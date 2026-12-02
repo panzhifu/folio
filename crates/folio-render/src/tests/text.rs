@@ -299,3 +299,23 @@ fn decoration_thickness_and_offset_reach_the_run() {
     assert_eq!(run.style.decoration_thickness, Some(2.0));
     assert_eq!(run.style.decoration_underline_offset, Some(3.0));
 }
+
+/// 开引号/开括号在下一个汉字前也压半格（字墨偏右），与收尾标点同一口径。
+#[test]
+fn an_opening_bracket_takes_half_an_em_before_the_next_han() {
+    let (_, layout) = typeset(
+        "<p>「你好」</p>",
+        "p { font-size: 20px; margin: 0 }",
+        500.0,
+    );
+    let widths: Vec<f32> = layout.lines[0]
+        .fragments
+        .iter()
+        .filter_map(|fragment| match fragment {
+            LineFragment::Text(run) => Some(run.width),
+            LineFragment::Image(_) | LineFragment::Marker(_) => None,
+        })
+        .collect();
+    // 未压时四字各 20px = 80；「压半格 -10、」在行尾走悬挂不压，合计 70。
+    assert_eq!(widths.iter().sum::<f32>(), 70.0);
+}

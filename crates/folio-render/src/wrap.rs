@@ -520,10 +520,15 @@ pub(super) struct Sizes {
     pub screen_height: Option<f32>,
 }
 
-/// 简化版标点挤压：只做**收尾标点后半格**。全角逗号/句号的 advance 是 1em、字墨在左半边，
-/// 下一字从 1em 起笔就离了半格；把收尾标点前进量减半，下一段自然从墨右边开始。只压「后一个字
-/// 是汉字/假名/谚文」的情况（拉丁词前的空白可能有意）。不做开引号/括号左半格、相邻标点不重复压
-/// （那要按上下文成对判断）。行尾悬挂见 [`hangs_at_end`]/[`hanging_width`]：不压前进量，把标点留在行尾。
+/// 标点挤压：收尾标点/闭括号减半格（全角字墨在左半，右半是空白），
+/// 开引号/开括号也减半格（字墨在右半，左半是空白）。两者都只在下一个字是
+/// 汉字/假名/谚文时压 —— 拉丁词前后的空白可能有意，压了反而看不出词界。
+///
+/// 这一层只改 `Collector::widths`（每个字符的前进量），断行扫描、绘制、
+/// 命中与选区都读同一份表，所以挤压不会让「看到的」与「点到的」分叉；
+/// 锚点仍按源码字节记，挤压只动渲染宽度。
+/// 行尾悬挂见 [`hangs_at_end`] / [`hanging_width`]：那一路不压前进量，
+/// 只把整格标点留在版心外，与这里的行内挤压是两件事。
 const PUNCT_TRIM_EM: f32 = 0.5;
 
 /// 收尾标点：它们的字墨在左半，右半是空白。
@@ -809,29 +814,24 @@ impl<'a> Collector<'a> {
         }
     }
 
-    /// 把收尾标点的前进量减掉半格（见 [`PUNCT_TRIM_EM`]）。
-    ///
-    /// 只压**单字符 piece**：切出来的标点才是一格一段；折叠文本没有切，保持原样。
+    /// 把标点前进量减半格（见 [`PUNCT_TRIM_EM`]）：收尾标点/闭括号字墨在左，
+    /// 开引号/开括号字墨在右；只在下一个字是 CJK 时压，避免挤掉拉丁词前的空白。
     fn trim_punctuation(&mut self) {
         let mut trims = Vec::new();
         for piece in &self.pieces {
             let text = &self.text[piece.norm.clone()];
-            let mut chars = text.chars();
-            let Some(ch) = chars.next() else {
-                continue;
-            };
-            if chars.next().is_some() || !trims_after(ch) {
-                continue;
-            }
-            let at = piece.norm.start;
-            let next = self.text[at + ch.len_utf8()..].chars().next();
-            if !next.is_some_and(trims_before_text) {
-                continue;
-            }
             let Some(run) = self.arena.get(piece.style) else {
                 continue;
             };
-            trims.push((at, run.font_size * PUNCT_TRIM_EM));
+            let mut at = piece.norm.start;
+            for ch in text.chars() {
+                let next = self.text[at + ch.len_utf8()..].chars().next();
+                let opening = matches!(ch, '「' | '『' | '（' | '《' | '【' | '〔' | '〈');
+                if (trims_after(ch) || opening) && next.is_some_and(trims_before_text) {
+                    trims.push((at, run.font_size * PUNCT_TRIM_EM));
+                }
+                at += ch.len_utf8();
+            }
         }
         for (at, trim) in trims {
             if let Some(width) = self.widths.get_mut(at) {
