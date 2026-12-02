@@ -48,7 +48,7 @@ cargo-ndk 4.x 作为链接器外壳是正常行为，错误看后续 clang/ld.ll
 | 路径 | 远端 | 角色 | 本机现状 |
 | --- | --- | --- | --- |
 | `D:\Github\folio` | `ssh://git@ssh.github.com:443/panzhifu/folio.git` | 本应用仓库 | 当前工作区，基于远端 `main` `9464785` |
-| `D:\Github\gpui-folio` | `ssh://git@ssh.github.com:443/panzhifu/gpui-folio.git` | `gpui-pre` 五包与 `folio-curl` 的 fork；翻页、页面捕获、字体补丁、多色标渐变 | 分支 `main`，HEAD `6e621e2`；含捕获层裁剪、字形深度修复、逐字形描边、Windows 捕获 pass 编译修复与最多四色标线性渐变 |
+| `D:\Github\gpui-folio` | `ssh://git@ssh.github.com:443/panzhifu/gpui-folio.git` | `gpui-pre` 五包与 `folio-curl` 的 fork；翻页、页面捕获、字体补丁、多色标渐变 | 分支 `main`，HEAD `733e9ef`；含捕获层裁剪、字形深度修复、逐字形描边、Windows 捕获 pass 编译修复与最多四色标线性渐变及逐字形旋转绘制 API（paint_glyph_rotated） |
 | `D:\Github\gpui-kit` | `ssh://git@ssh.github.com:443/panzhifu/gpui-kit.git` | UI Kit 与主题资产 | 分支 `main`，HEAD `928c3eb7`；Folio 当前 pin `e71205c` |
 | `D:\Github\gpui-mobile` | `ssh://git@ssh.github.com:443/panzhifu/gpui-mobile.git` | Android/iOS 平台层，提供 `gpui-pre-mobile` | 分支 `line/gpui-pre`，HEAD `59be8d9`；有未提交 OHOS 改动，Folio 当前 pin `cd55ed2` 在 `main` |
 | `D:\Github\gpui-pre-wgpu` | `ssh://git@ssh.github.com:443/panzhifu/gpui-pre-wgpu.git` | 独立 WGPU 快照，当前不参与 Folio 构建 | 分支 `main`，HEAD `617a933`，干净 |
@@ -66,9 +66,9 @@ cargo-ndk 4.x 作为链接器外壳是正常行为，错误看后续 clang/ld.ll
 | `/home/noke/Code/gpui-pre-wgpu` | `ssh://git@github.com/panzhifu/gpui-pre-wgpu.git` | 独立 WGPU 快照，当前不参与 Folio 构建 | 分支 `main`，HEAD `617a933`，干净 |
 | `/home/noke/Code/gpui-ohos` | `ssh://git@github.com/ohos-rs/gpui-ohos` | 上游 OHOS 克隆，非自用 fork | 分支 `main`，HEAD `324abb3` |
 
-`gpui-folio` 的五条 `[patch.crates-io]` 与 `folio-curl` 必须固定同一 rev；`gpui-kit` 与 `gpui-mobile` 的升级要同步核对它们使用的 `gpui-pre` 快照。修改渲染器前先确认目标 rev 已在工作树对象库中；若不在，说明当前工作树是旧快照，不能直接拿它当 `Cargo.toml` 里 pin 的源码。当前 Folio 固定 `gpui-folio` `6e621e2`、`gpui-kit` `e71205c`、`gpui-mobile` `cd55ed2`、`hayro` `41a8bb5`。
+`gpui-folio` 的五条 `[patch.crates-io]` 与 `folio-curl` 必须固定同一 rev；`gpui-kit` 与 `gpui-mobile` 的升级要同步核对它们使用的 `gpui-pre` 快照。修改渲染器前先确认目标 rev 已在工作树对象库中；若不在，说明当前工作树是旧快照，不能直接拿它当 `Cargo.toml` 里 pin 的源码。当前 Folio 固定 `gpui-folio` `733e9ef`、`gpui-kit` `e71205c`、`gpui-mobile` `cd55ed2`、`hayro` `41a8bb5`。
 
-`gpui-folio` 的 `6e621e2` 已推送到 `main`；该 rev 含捕获层裁剪、字形深度修复、逐字形描边、Windows 捕获 pass 编译修复与最多四色标线性渐变（Background 120B ABI，三后端 shader 同步）。`upgrade-0.3.14` 分支仍停在 `fba1c49`。不要再使用 `target/scratch` 的本地 path 覆盖构建发布包。
+`gpui-folio` 的 `733e9ef` 已推送到 `main`；该 rev 含捕获层裁剪、字形深度修复、逐字形描边、Windows 捕获 pass 编译修复与最多四色标线性渐变及逐字形旋转绘制 API（paint_glyph_rotated）（Background 120B ABI，三后端 shader 同步）。`upgrade-0.3.14` 分支仍停在 `fba1c49`。不要再使用 `target/scratch` 的本地 path 覆盖构建发布包。
 
 ## 版本控制
 
