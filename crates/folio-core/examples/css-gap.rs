@@ -20,6 +20,9 @@
 //!   这张表说的就只是「清单里那几份接住了」，而不是「这本书接住了」。
 //! - 每个元素取**层叠胜出**的那条声明（`matching_declarations` 已按优先级从低到高排好，
 //!   同一属性取最后一条），所以「写了但被更高 specificity 覆盖」的声明不算落差；
+//! - `Applied` 里另有一栏「已知降级」：声明写进了 `ComputedStyle`，但屏上按文档写明的
+//!   近似/子集生效（竖排物理边、九档字宽、两色标渐变、无词典连字等）。它不算落差，
+//!   只是不让「全部接住」被误读成浏览器等价。
 //! - `Inert` = 属性名认得但一期不生效（`KNOWN_UNIMPLEMENTED`）；
 //! - `Unparsed` = 属性名或值不认识，会进 `StyledDom.ignored`；
 //! - 样式表里连规则都解析不出来的部分（选择器不认识、`@import` 之类）单独报一行，
@@ -42,6 +45,31 @@ use folio_core::content::format::css::{IgnoredRule, Origin, RuleSet, chapter_sty
 
 /// 统计用的视口宽（CSS 逻辑像素）：`@media` 的宽度条件按它判，排版影响也按它排。
 const VIEWPORT: f32 = 600.0;
+
+/// 已接住（Applied）但屏上按降级口径生效的声明。这一栏**不**算落差 ——
+/// `declaration_status` 认它是 Applied，只是效果有已知近似；列出来是为了不让
+/// 「Applied」被误读成浏览器等价。每条都对应 `doc/渲染.md` / `doc/字体.md`
+/// 里写明的一条降级，新增降级时同步这里。
+fn degraded_reason(decl: &folio_core::content::format::css::Declaration) -> Option<&'static str> {
+    let v = decl.value.trim().to_ascii_lowercase();
+    let property = decl.property.to_ascii_lowercase();
+    match property.as_str() {
+        "writing-mode" if v.starts_with("sideways-") => Some("竖排物理盒边降级"),
+        "font-stretch" => Some("连续 wdth 轴折九档"),
+        "hyphens" | "-webkit-hyphens" | "-epub-hyphens" | "-moz-hyphens" | "-ms-hyphens"
+            if v == "auto" =>
+        {
+            Some("词典连字未做，auto 按 manual")
+        }
+        "background-attachment" if v.contains("fixed") => Some("fixed 背景跟纸走不钉视口"),
+        "background-image" if v.contains("gradient") => Some("渐变仅两色标"),
+        "overflow" | "overflow-x" | "overflow-y" if v == "scroll" || v == "auto" => {
+            Some("无滚动容器，按可见处理")
+        }
+        "backdrop-filter" | "-webkit-backdrop-filter" => Some("毛玻璃仅单 blur 且平台有别"),
+        _ => None,
+    }
+}
 
 /// 一个属性的落地面。`elements` 是**这个属性上有任何一条胜出且没接住的声明**的元素数。
 #[derive(Debug, Default)]
@@ -144,7 +172,8 @@ fn survey(path: &Path) -> Result<String, String> {
 
     out.push_str(&format!(
         "声明总数 {} 条；元素 {} 个，其中 **{} 个**（{:.1}%）身上至少有一条胜出却没接住的声明。\n\
-         按状态分：接住 {}、认得但不生效 {}、不认识 {}。样式表与章内 `<style>` 里连规则都拼不出来的块：{} 处。\n\n",
+         按状态分：接住 {}（其中 {} 条屏上按已知降级生效）、认得但不生效 {}、不认识 {}。\
+         样式表与章内 `<style>` 里连规则都拼不出来的块：{} 处。\n\n",
         stats.declarations,
         stats.elements,
         stats.elements_hit,
@@ -154,6 +183,7 @@ fn survey(path: &Path) -> Result<String, String> {
             100.0 * stats.elements_hit as f64 / stats.elements as f64
         },
         stats.applied,
+        stats.degraded,
         stats.inert,
         stats.unparsed,
         stats.ignored,
@@ -205,6 +235,7 @@ struct Totals {
     gaps: BTreeMap<String, Gap>,
     declarations: usize,
     applied: usize,
+    degraded: usize,
     inert: usize,
     unparsed: usize,
     elements: usize,
@@ -291,7 +322,13 @@ fn measure(doc: &dyn Document, flow: &FlowDoc, rules: &RuleSet) -> Totals {
                 tot.declarations += 1;
                 let status = declaration_status(decl, own, root_px);
                 match status {
-                    DeclStatus::Applied => tot.applied += 1,
+                    DeclStatus::Applied => {
+                        tot.applied += 1;
+                        // Applied 但已知降级的，单独记一栏，别混进「完全接住」。
+                        if degraded_reason(decl).is_some() {
+                            tot.degraded += 1;
+                        }
+                    }
                     DeclStatus::Inert => {
                         tot.inert += 1;
                         hit = true;
@@ -529,4 +566,25 @@ fn impact(doc: &dyn Document, flow: &FlowDoc, rules: &RuleSet) -> String {
 /// Markdown 表格单元格：竖线与换行会把一列撑破，替换掉。
 fn md_cell(text: &str) -> String {
     text.replace('|', "\\|").replace(['\n', '\r'], " ")
+}
+
+#[cfg(test)]
+mod degraded_tests {
+    use super::degraded_reason;
+    use folio_core::content::format::css::Declaration;
+
+    fn decl(property: &str, value: &str) -> Declaration {
+        Declaration { property: property.into(), value: value.into(), important: false }
+    }
+
+    #[test]
+    fn only_documented_degradations_are_counted() {
+        assert!(degraded_reason(&decl("hyphens", "auto")).is_some());
+        assert!(degraded_reason(&decl("-ms-hyphens", "auto")).is_some());
+        assert!(degraded_reason(&decl("font-stretch", "120%")).is_some());
+        assert!(degraded_reason(&decl("overflow", "scroll")).is_some());
+        // 三色标渐变判 Unparsed，不进降级栏；普通声明不降级。
+        assert!(degraded_reason(&decl("font-size", "20px")).is_none());
+        assert!(degraded_reason(&decl("hyphens", "none")).is_none());
+    }
 }
