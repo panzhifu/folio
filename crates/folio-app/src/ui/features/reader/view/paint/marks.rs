@@ -96,7 +96,7 @@ const WAVE_STROKE: f32 = 1.6;
 
 /// 把一条波浪线画出来：从 `bounds` 的左端沿中线起，每半个波一段二次贝塞尔，
 /// 控制点压在中线上下交替 `振幅` 处（振幅 = `bounds` 高的一半）。
-fn paint_wave(bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
+pub(super) fn paint_wave(bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
     let width = f32::from(bounds.size.width);
     let count = wave_half_waves(width);
     if count == 0 {

@@ -138,10 +138,11 @@ pub(super) fn paint_shadows(window: &mut Window, origin: Point<Pixels>, run: &Gl
     }
 }
 
-/// 横排的一条装饰线：实线/波浪走 gpui 自带的线原语，双线与点/虚线切成四边形。
+/// 横排的一条装饰线：实线/波浪下划线走 gpui 自带的线原语，波浪删除线复用批注的
+/// 矢量波浪路径，双线与点/虚线切成四边形。
 ///
 /// `underline` 用来分下划线与删除线两条：gpui 的 `paint_strikethrough` 没有波浪档，
-/// 删除线配 `wavy` 时按实线画（浏览器也不承诺删除线能波浪）。
+/// 删除线配 `wavy` 时改画一条矢量波浪（浏览器也不承诺删除线能波浪，这里给形状近似）。
 fn paint_decor_line(
     window: &mut Window,
     at: Point<Pixels>,
@@ -190,14 +191,20 @@ fn paint_decor_line(
                 },
             );
         }
-        DecorationStyle::Wavy => window.paint_strikethrough(
-            at,
-            width,
-            &StrikethroughStyle {
-                thickness,
-                color: Some(color),
-            },
-        ),
+        DecorationStyle::Wavy => {
+            // gpui 的 paint_strikethrough 没有波浪档；复用批注波浪那条矢量路径，
+            // 以这条删除线为中线画一条同样起伏的波浪（浏览器也不承诺删除线能波浪，
+            // 这里给的是形状近似，不是逐像素等价）。
+            let h = px(super::marks::WAVE_HEIGHT);
+            super::marks::paint_wave(
+                Bounds::new(
+                    point(at.x, at.y - h / 2.0),
+                    size(width, h),
+                ),
+                color,
+                window,
+            );
+        }
         DecorationStyle::Double => {
             for offset in [0.0, 2.0 * t] {
                 window.paint_quad(fill(
