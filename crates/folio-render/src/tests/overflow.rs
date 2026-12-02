@@ -49,3 +49,18 @@ fn partially_clipped_lines_keep_their_full_clip_rect() {
         clip.x1
     );
 }
+
+/// `overflow: scroll` 没有滚动条可交互，但也要按边框盒裁住，不许内容画到盒外盖住邻居。
+#[test]
+fn overflow_scroll_clips_lines_outside_the_box() {
+    let html = "<div class='box'><p>甲</p><p>乙</p><p>丙</p></div>";
+    let css = ".box { height: 28px; overflow: scroll } p { margin: 0; font-size: 16px; line-height: 28px }";
+    let (_, laid) = typeset(html, css, 200.0);
+    assert_eq!(laid.lines.len(), 3);
+    assert!(
+        laid.line_clipped(2),
+        "scroll 档第三行也该被裁：{:?}",
+        laid.lines[2]
+    );
+    assert!(!laid.line_clipped(0));
+}

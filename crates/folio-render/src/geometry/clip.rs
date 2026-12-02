@@ -90,40 +90,36 @@ impl Layout {
         (at != u32::MAX).then_some(at as usize)
     }
 
-    /// 这一块自己造成的裁剪框（章内物理坐标）。只认 `overflow: hidden|clip`：
-    /// `scroll` / `auto` 在引擎里没有滚动容器，所以按可见处理。`None` = 不裁。
-    ///
-    /// 裁剪的是**边框盒**：border 与 padding 里的内容仍可见，超出边框盒才裁。
+    /// 这一块自己造成的裁剪框（章内物理坐标）。`hidden` / `clip` 完全裁；
+    /// `scroll` / `auto` 没有滚动容器与滚动条，但至少按边框盒裁住，不让内容画到盒外
+    /// 盖住邻居（浏览器里这两档同样建立可裁剪的滚动容器，只是这里不能滚）。
+    /// `None` = 两轴都 visible。裁剪的是**边框盒**：超出边框盒才裁。
     fn own_clip_rect(&self, i: usize, styles: &StyledDom) -> Option<ClipRect> {
         let block = self.blocks.get(i)?;
         let style = styles.get(block.node)?;
-        let hidden = |o: folio_format::css::computed::Overflow| {
-            matches!(
-                o,
-                folio_format::css::computed::Overflow::Hidden
-                    | folio_format::css::computed::Overflow::Clip
-            )
+        let clips = |o: folio_format::css::computed::Overflow| {
+            o != folio_format::css::computed::Overflow::Visible
         };
-        if !hidden(style.overflow_x) && !hidden(style.overflow_y) {
+        if !clips(style.overflow_x) && !clips(style.overflow_y) {
             return None;
         }
         Some(ClipRect {
-            x0: if hidden(style.overflow_x) {
+            x0: if clips(style.overflow_x) {
                 block.x
             } else {
                 f32::NEG_INFINITY
             },
-            y0: if hidden(style.overflow_y) {
+            y0: if clips(style.overflow_y) {
                 block.y
             } else {
                 f32::NEG_INFINITY
             },
-            x1: if hidden(style.overflow_x) {
+            x1: if clips(style.overflow_x) {
                 block.x + block.width
             } else {
                 f32::INFINITY
             },
-            y1: if hidden(style.overflow_y) {
+            y1: if clips(style.overflow_y) {
                 block.y + block.height
             } else {
                 f32::INFINITY
