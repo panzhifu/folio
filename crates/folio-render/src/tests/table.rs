@@ -508,3 +508,23 @@ fn rowspan_deficit_is_distributed_proportionally() {
         "高行分到更多缺口：{right:?}"
     );
 }
+
+/// 塌陷边框下公共边只占半边：同样两格各 4px 边框，塌陷表比分离表每道缝少 4px。
+#[test]
+fn collapsed_borders_shrink_the_cell_geometry() {
+    let separate = "<table style=\"width:auto\"><tr><td style=\"border:4px solid\">甲</td><td style=\"border:4px solid\">乙</td></tr></table>";
+    let collapsed = "<table style=\"width:auto;border-collapse:collapse\"><tr><td style=\"border:4px solid\">甲</td><td style=\"border:4px solid\">乙</td></tr></table>";
+    let (d1, l1) = typeset(separate, "", 400.0);
+    let (d2, l2) = typeset(collapsed, "", 400.0);
+    let table_width = |dom: &Dom, laid: &Layout| {
+        laid.blocks
+            .iter()
+            .find(|b| b.border_box && dom.tag_name(b.node) == Some("table"))
+            .map(|b| b.width)
+            .unwrap()
+    };
+    assert!(
+        table_width(&d2, &l2) < table_width(&d1, &l1),
+        "塌陷后公共边不双边占位，表更窄"
+    );
+}

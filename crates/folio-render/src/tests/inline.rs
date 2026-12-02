@@ -136,3 +136,23 @@ fn inline_table_content_stays_in_the_paragraph_line() {
         "内容顺序保留：{text}"
     );
 }
+
+/// 文字型浮动盒按 min-content 收缩，不再整块落回常规流：它把后面的行走窄。
+#[test]
+fn a_text_float_shrinks_to_its_longest_word() {
+    let (_, layout) = typeset(
+        "<div style=\"float:left\">短</div><p>后面的正文在这条浮动盒旁边绕行</p>",
+        "p { font-size: 20px; margin: 0 }",
+        400.0,
+    );
+    let float_box = layout
+        .blocks
+        .iter()
+        .find(|b| b.border_box && b.width > 0.0 && b.width < 400.0)
+        .expect("应有收缩后的浮动盒");
+    assert!(
+        float_box.width <= 20.0 + 1.0,
+        "一个汉字 + 内边距边框，不该占满整行：{}",
+        float_box.width
+    );
+}

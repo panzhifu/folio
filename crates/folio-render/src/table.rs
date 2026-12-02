@@ -254,6 +254,18 @@ pub(super) fn solve_columns(columns: &[Column], available: f32) -> Vec<f32> {
     out
 }
 
+/// 塌陷边框下一格四边各自**占几何**的宽：公共边只让胜者占半边，格子盒向里缩。
+/// 胜者由 `collapse_side_wins` 在绘制侧 `decor_seeds` 判，这里只按每边宽度折半；
+/// 样式取的是这一格自己的边框，边界处若邻居更宽会有一侧差半个边宽 ——
+/// 这是已知近似（完整逐边仲裁要重构 `decor_seeds` 与摆放的共享账）。
+pub(super) fn collapsed_half_borders(styles: &StyledDom, node: NodeId) -> [f32; 4] {
+    let Some(style) = styles.get(node) else {
+        return [0.0; 4];
+    };
+    let [t, r, b, l] = style.border;
+    [t.width, r.width, b.width, l.width].map(|w| w * 0.5)
+}
+
 /// 相邻两格共用一条边时，**我这一侧**画不画。
 ///
 /// CSS 2.1 §17.6.2 的冲突解法取前三条：

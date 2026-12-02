@@ -7,6 +7,7 @@ mod combine;
 mod flex_layout;
 mod grid_layout;
 mod images;
+mod intrinsic;
 mod table_layout;
 
 use std::ops::Range;
@@ -26,7 +27,7 @@ use super::ports::{ImageProvider, Measure, image_size};
 use super::table;
 use super::wrap::{
     DropCap, Insets, LineAcc, LinePlace, LinePlan, Sizes, collect, hanging_width, hangs_at_end,
-    hard_lines, hyphen_break_banned, orig_of, scan_by_char, scan_by_word, trim_end_spaces,
+    hard_lines, orig_of, scan_by_char, scan_by_word, trim_end_spaces,
 };
 pub(crate) use atoms::{
     PlacedFloat, Slot, bleeds_wide, break_banned, fills_the_screen, first_letter_norm, has_image,
@@ -742,21 +743,16 @@ impl<'a> Ctx<'a> {
     }
 
     /// 浮动块的**边框盒宽**（外边距由调用方加，因为让位的那一圈是外边距盒）。
+    /// 认四档：
     ///
-    /// 认三档，都不猜：
+    /// - 作者 `width`（`.muen .left { width:20%; float:left }`）：既定值，
+    ///   按内容盒折宽；只有 `max-width` 没写 `width` 时不走这一档。
+    /// - 空块（封面页楔块）：shrink-to-fit 恒等于 0，宽只剩内边距与边框那一圈。
+    /// - 单张图（`.img1` 那一族 `<div><img width="20%"></div>`）：按图的尺寸折。
+    /// - 文字型：按 min-content 保守收缩（见 `collect::intrinsic`）。
     ///
-    /// - 作者自己写了 `width`（《哈利·波特》的 `.muen .left { width: 20%; float: left }`）：
-    ///   那一档本来就是既定值，不必收缩，按内容盒折出宽再加边框与内边距。
-    ///   只有 `max-width` 没写 `width` 时**不走这一档** —— 那等于把「不超过」当成
-    ///   「就是」，满宽的浮动盒会把后面每一行的可用宽压成 0，正文直接消失。
-    /// - 块里**一个流内子节点都没有**（封面页那个空楔块）：空内容的 shrink-to-fit 恒等于
-    ///   0，宽就只剩它自己的内边距与边框那一圈。落点与症状写在下面那一臂的注释上。
-    /// - 「整块内容就是一张图」（《哈利·波特》那 78 个 `div.img1` / `div.img2` 都是
-    ///   `<div><img width="20%"></div>`）：按图的尺寸折。
-    ///
-    /// 三档都对不上时返回 `None`，按**不浮动**处理并留一条 `debug!`。真正的
-    /// shrink-to-fit 要 max-content，等于再跑一趟排版；猜一个宽度会把整页正文挤成
-    /// 一条窄柱，那比插图不绕文糟得多。
+    /// 都不匹配才返回 `None`，按不浮动处理。精确 max-content 要再跑一趟排版，
+    /// 猜宽会把正文挤成窄柱，所以文字型只取 min-content 这个更稳的下界。
     fn float_box_width(&self, node: NodeId, style: &ComputedStyle, basis: f32) -> Option<f32> {
         let [_, d_border_right, _, d_border_left] = style.border_drawn();
         let d_bl = d_border_left + style.padding_left.resolve(basis).max(0.0);
@@ -792,7 +788,11 @@ impl<'a> Ctx<'a> {
         {
             return Some(d_bl + d_br);
         }
-        let img = single_image(self.dom, node)?;
+        let img = match single_image(self.dom, node) {
+            Some(img) => img,
+            // 文字型浮动盒按 min-content 收缩（保守近似，见 intrinsic 模块）。
+            None => return intrinsic::text_float_width(self, node, style, basis, d_bl + d_br),
+        };
         let img_style = self.style_of(img);
         let src = self.dom.attr(img, "src")?;
         let image = self.images.resolve(src)?;

@@ -56,7 +56,13 @@ impl<'a> Ctx<'a> {
         if style.table_layout_fixed {
             for cell in grid.cells.iter().filter(|cell| cell.row == 0) {
                 let cell_style = self.style_of(cell.node);
-                let [_, br, _, bl] = cell_style.border_drawn();
+                let (bl, br) = if style.border_collapse {
+                    let [_, r, _, l] = table::collapsed_half_borders(self.styles, cell.node);
+                    (l, r)
+                } else {
+                    let [_, r, _, l] = cell_style.border_drawn();
+                    (l, r)
+                };
                 // 与 `cell_intrinsic` 同一口径：百分比内边距按 0 折（此时还没有列宽基准）。
                 let pad_x = bl
                     + br
@@ -80,7 +86,7 @@ impl<'a> Ctx<'a> {
             }
         } else {
             for cell in &grid.cells {
-                let intrinsic = self.cell_intrinsic(cell.node, available);
+                let intrinsic = self.cell_intrinsic(cell.node, available, style.border_collapse);
                 let span = cell.colspan as f32;
                 let share = table::Column {
                     min: intrinsic.min / span,
@@ -279,9 +285,17 @@ impl<'a> Ctx<'a> {
     /// 量的是这一格**整棵子树**的文本，按一整段算：格子里有多个段落时，真实的最大宽
     /// 是「最宽那一段」而不是「全加起来」。这个偏大会被列宽分配的「按比例摊」吃掉一部分，
     /// 而表格里一格多段本就少见（本机四本语料 0 处），所以先按一整段算。
-    fn cell_intrinsic(&self, cell: NodeId, table_width: f32) -> table::Column {
+    fn cell_intrinsic(&self, cell: NodeId, table_width: f32, collapse: bool) -> table::Column {
         let style = self.style_of(cell);
-        let [_, br, _, bl] = style.border_drawn();
+        // 塌陷模式下公共边只让胜者占半边：格子几何向里缩半个边宽，
+        // 绘制侧按同一条胜者画那条线（见 table::collapse_side_wins）。
+        let (bl, br) = if collapse {
+            let [_, r, _, l] = table::collapsed_half_borders(self.styles, cell);
+            (l, r)
+        } else {
+            let [_, r, _, l] = style.border_drawn();
+            (l, r)
+        };
         // 百分比内边距在这里按 0 折：量固有宽时还没有一列宽可当基准（见 `layout::table`）。
         let pad_x = bl
             + br
