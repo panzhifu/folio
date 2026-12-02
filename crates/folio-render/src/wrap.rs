@@ -13,6 +13,7 @@ use folio_format::css::computed::{
 };
 use folio_format::dom::{Dom, NodeId, NodeKind};
 
+mod atomic;
 mod combine;
 mod text_ops;
 mod vertical_align;
@@ -208,9 +209,6 @@ impl LineAcc {
     }
 
     /// 行内替换盒：整高在基线以上，再按 `vertical-align` 上抬/下沉。
-    ///
-    /// 从前这里只看 `height`，图片的 `baseline_shift` 被丢在地上；`sup img` 因此
-    /// 既没有上标位移，行盒也没把它的顶算进去，视觉上就是压到上一行字上。
     pub(super) fn push_image(&mut self, img: &ImageAtom) {
         self.width += img.advance;
         self.ascent = self.ascent.max(img.height + img.baseline_shift.max(0.0));
@@ -331,7 +329,13 @@ pub(super) fn scan_by_char(
                 hang_end = Some(at + ch.len_utf8());
                 continue;
             }
-            let mut cut = last_break_before(breaks, at, line_start).unwrap_or(at);
+            let in_atom = collected.atom_at(at);
+            let mut cut = last_break_before(breaks, at, line_start)
+                .or_else(|| in_atom.filter(|s| *s >= line_start))
+                .unwrap_or(at);
+            if in_atom.is_some() && cut <= line_start { // 盒贴行首放不下：整块溢出不劈开
+                used += w; hang_end = None; continue;
+            }
             if let Some(end) = hang_end {
                 cut = cut.max(end);
             }
@@ -577,11 +581,8 @@ fn trims_before_text(ch: char) -> bool {
     )
 }
 
-/// 把若干兄弟子树展平成一段文本，同时记下每个来源节点的区间与其元素样式。
-/// `width` 是段落的可用宽度，用来折算图片的百分比宽度。
-///
-/// **宽度表在这一趟里一并算好**（见 [`Collector::push_widths`]）：原先先展平、
-/// 再 `compute_widths` 走第二趟，两趟都要遍历全部字符；合起来之后只剩一趟。
+/// 把若干兄弟子树展平成一段文本，记下来源区间与样式。`width` 是段落可用宽（图片 % 基准）。
+/// 宽度表同趟算好（见 [`Collector::push_widths`]），不再另走第二趟。
 pub(super) fn collect(
     pieces: &[NodeId],
     dom: &Dom,
@@ -603,6 +604,7 @@ pub(super) fn collect(
         pieces: Vec::new(),
         images: Vec::new(),
         rubies: Vec::new(),
+        atoms: Vec::new(),
         arena: StyleArena::new(),
         pending_space: false,
         in_note: false,
@@ -627,6 +629,7 @@ pub(super) fn collect(
         pieces: out.pieces,
         images: out.images,
         rubies: out.rubies,
+        atoms: out.atoms,
         styles: out.arena,
         widths: out.widths,
     }
@@ -638,21 +641,18 @@ struct Collector<'a> {
     widths: Vec<f32>,
     pieces: Vec<Piece>,
     images: Vec<ImageAtom>,
-    /// ruby 容器在 `text` 里占的段（基字 + 注音），按起点升序。见 [`Collector::push_ruby`]。
+    /// ruby 容器占的段（基字 + 注音），按起点升序。见 [`Collector::push_ruby`]。
     rubies: Vec<Range<usize>>,
-    /// 这一段用到的样式的去重表。
+    /// 行内原子盒占的段，见 [`Collected::atoms`]。
+    atoms: Vec<Range<usize>>,
+    /// 样式去重表。
     arena: StyleArena,
-    /// 折叠空白是**跨节点**的：上一段尾巴上的空白与下一段开头的空白是同一次折叠，
-    /// 谁先落地谁占位，所以这个状态挂在收集器上。
+    /// 折叠空白跨节点：上一段尾与下一段头是同一次折叠，状态挂收集器上。
     pending_space: bool,
-    /// 现在正在收注音（`<rt>`）子树。为真时 [`Self::push_widths`] 把前进量**记走、不落表** ——
-    /// 容器要让的那一段宽已在基字那头一次结清（见 [`Collector::push_ruby`]）。
-    ///
-    /// 它只在一个容器的注音那一趟里为真：更里面的 `<ruby>` 被下面的 [`ruby_depth`] 挡回普通
-    /// 行内递归，所以这里不需要栈，`note_width` 也就只需要一个累加器。
+    /// 正在收注音子树：宽度记走不落表（容器宽已在基字那头结清），见 [`Collector::push_ruby`]。
+    /// 只在一个容器的一趟里为真，更里面的 ruby 被 [`Self::ruby_depth`] 挡回普通递归。
     in_note: bool,
-    /// 现在在某个 ruby 容器的子树里吗。>0 时更里面的 `<ruby>` **不再当容器**，照普通行内收：
-    /// 嵌套 ruby（注音上面还有注音）本机语料 0 处，为它维护一层栈不如退回行内。
+    /// 在 ruby 子树里吗。>0 时更里面的 `<ruby>` 不再当容器（嵌套 ruby 本机 0 处）。
     ruby_depth: u32,
     /// 当前这一趟注音子树的真实宽度总和（`in_note` 期间累加，容器用它定前进量）。
     note_width: f32,
@@ -664,15 +664,14 @@ struct Collector<'a> {
     width: f32,
     /// 屏幕宽（`None` = 界面没给）。见 `Ctx::screen`。
     screen_width: Option<f32>,
-    /// 一页（一屏）的高，用来判「这张图是不是大到该铺满」。`None` 时退回
-    /// [`Self::screen_height`]，两者都没有才只按宽判。
+    /// 一页（一屏）的高，判图是否铺满；`None` 退回 [`Self::screen_height`]。
     page_height: Option<f32>,
     /// 屏幕高（`None` = 界面没给）。见 [`Sizes::screen_height`]。
     screen_height: Option<f32>,
 }
 
 impl<'a> Collector<'a> {
-    /// 为一个节点算样式并进表，返回它的下标。
+    /// 算节点样式进表，返回下标。
     fn intern_style(&mut self, node: NodeId) -> StyleRef {
         // 不克隆 `ComputedStyle`：`RunStyle::new` 只读它。
         let computed = self.styles.get(node).unwrap_or(&DEFAULT_STYLE);
@@ -685,7 +684,6 @@ impl<'a> Collector<'a> {
     }
 
     /// 为新追加的 `text[start..]` 算每字符前进量，推进 `widths`。
-    ///
     /// 与文本同源：`text` 与 `widths` 按字节同步增长，所以 `widths[at]` 就是
     /// `text` 里字节 `at` 处那个字符的前进量。
     fn push_widths(&mut self, start: usize, style: StyleRef) {
@@ -725,15 +723,12 @@ impl<'a> Collector<'a> {
                 w += word_spacing;
             }
             if self.in_note {
-                // 注音那一趟：宽度**记走**（容器要让的那一段靠它），表里留 0.0 ——
-                // `resize` 已经填过 0，所以这里只是不落数。断行与行宽因此看不见注音，
-                // 而绘制与命中按 `RunStyle::advance` 逐字走，注音自己的字还是正常间距。
+                // 注音：宽度记走、表里留 0（resize 已填）。断行看不见注音，绘制/命中照常。
                 self.note_width += w;
                 continue;
             }
-            // 中西文间隙记在**边界前一个字符**的宽度表项上（规则与方向见
-            // `cjk_latin_gap` 的文档）。断行、行宽、justify 的 `acc.width` 全部从
-            // 这张表读，间隙一处落账处处生效；命中与绘制那两处按同一句加回。
+            // 中西文间隙记在前一字的表项上（见 `cjk_latin_gap`）；断行/行宽/justify
+            // 同读这张表，命中与绘制按同一句加回。
             if let Some((prev_at, prev_ch)) = prev {
                 let gap = cjk_latin_gap(prev_ch, ch, font_size);
                 if gap > 0.0 {
@@ -913,7 +908,10 @@ impl<'a> Collector<'a> {
         {
             return;
         }
-        // 文本继承的是**它所在元素**的样式，所以往下走要换成元素自己的样式。
+        // 行内原子盒：照常收子树（字节映射不动），收完登记不可断并把留白补进首字。
+        let atomic = self.styles.get(node).is_some_and(atomic::is_atomic)
+            .then(|| self.text.len());
+        // 文本继承所在元素样式，往下换成元素自己的。
         let own = self.intern_style(node);
         // `::before` 生成盒：写在元素自己的样式里（`q::before { content: open-quote }`）。
         // 它排在元素所有子节点之前，和子文本同一条流、同一行宽。
@@ -922,11 +920,13 @@ impl<'a> Collector<'a> {
             self.push_node(child, white_space, own);
         }
         self.push_generated(node, false);
+        if let Some(start) = atomic {
+            atomic::finish(self, node, start, self.width);
+        }
     }
 
     /// 把一个伪元素的生成文字塞进行内流。
-    ///
-    /// 生成字符**不在 DOM 里**，所以 `orig` 取一个零长区间（指向元素起点）——
+    /// 生成字符不在 DOM 里，`orig` 取零长区间（元素起点）——
     /// 锚点那边 `chars_of_bytes` 对零长区间给出空字符段，`line_chars` 直接跳过，
     /// 全章可见文本与进度坐标一个字都不会多出来。宽与行盒则照常参与。
     fn push_generated(&mut self, node: NodeId, before: bool) {

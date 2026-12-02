@@ -156,3 +156,34 @@ fn a_text_float_shrinks_to_its_longest_word() {
         float_box.width
     );
 }
+
+
+/// 行内原子盒整体不可断：盒内两字之间虽有 UAX #14 断点，原子仍整块挪行，绝不拆开。
+#[test]
+fn inline_atomic_box_stays_whole_across_a_narrow_line() {
+    let css = "p { margin: 0; text-indent: 0; font-size: 20px; line-height: 1 }                .b { display: inline-block; padding: 0 4px; white-space: normal }";
+    let (_dom, laid) = typeset("<p>前<span class=b>二三</span>后</p>", css, 60.0);
+    let rows: Vec<String> = (0..laid.lines.len()).map(|i| laid.line_text(i)).collect();
+    assert!(
+        rows.iter().all(|r| !r.contains('二') || r.contains('三')),
+        "原子盒不可拆：{rows:?}"
+    );
+    assert!(
+        rows.iter().all(|r| !r.contains('三') || r.contains('二')),
+        "原子盒不可拆：{rows:?}"
+    );
+    assert_eq!(laid.line_text(0), "前", "首行只容前字");
+}
+
+/// 行内原子盒的字节区间与绘制宽度同源：内边距补进首字，行文本与选区区间不变。
+#[test]
+fn inline_atomic_box_keeps_byte_ranges() {
+    let css = "p { margin: 0; text-indent: 0; font-size: 20px; line-height: 1 }                .b { display: inline-block; padding: 0 4px }";
+    let (_dom, laid) = typeset("<p>前<span class=b>中</span>后</p>", css, 400.0);
+    assert_eq!(laid.line_text(0), "前中后");
+    let spans: Vec<(usize, usize, f32)> = laid.lines[0]
+        .text_runs()
+        .map(|r| (r.orig.start, r.orig.end, r.width))
+        .collect();
+    assert!(spans.iter().any(|&(_, _, w)| w > 20.0), "原子盒首字含内边距：{spans:?}");
+}

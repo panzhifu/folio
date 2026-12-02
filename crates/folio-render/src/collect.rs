@@ -130,9 +130,10 @@ pub(super) struct Collected {
     pub(super) images: Vec<ImageAtom>,
     /// ruby 容器占的那一段（基字 + 注音的并集），按起点升序 —— 收集器只会往后追加。
     ///
-    /// 它唯一的用处是给断行禁则查「这个断点是不是落在容器内部」（[`Self::breaks_ruby`]）：
-    /// 一个容器不许拆开排到两行上，否则注音会跟着自己的基字分家。
+    /// 给断行禁则查断点是否落在容器内部（[`Self::breaks_ruby`]）：容器不拆到两行。
     pub(super) rubies: Vec<Range<usize>>,
+    /// 行内原子盒占的段，按起点升序；同 rubies 摘内部断点。
+    pub(super) atoms: Vec<Range<usize>>,
     /// 这一段用到的所有 run 样式，按值去重。`Piece::style` 是它的下标。
     pub(super) styles: StyleArena,
     /// 每个字符的前进量，按 `text` 的**字节下标**索引（非字符起点的字节是 0）。
@@ -197,8 +198,7 @@ pub(super) struct ImageAtom {
 pub(super) const IMAGE_GLYPH: char = '\u{FFFC}';
 
 impl Collected {
-    /// 覆盖 `at` 的 piece 下标。落在 piece 之间的空白上时返回前一个 ——
-    /// 那个空格本来就是从上一个元素带过来的。
+    /// 覆盖 `at` 的 piece 下标；落在 piece 间空白上返回前一个（空格带自它）。
     fn piece_at(&self, at: usize) -> Option<usize> {
         let idx = self.pieces.partition_point(|p| p.norm.start <= at);
         if idx == 0 {
@@ -207,31 +207,32 @@ impl Collected {
         Some(idx - 1)
     }
 
-    /// 按字节下标取它所属的样式。宽度表已经预先算好了前进量，所以断行不再走这里；
-    /// 保留它给绘制、命中、`::first-letter` 那几条按位置查样式的路径。
+    /// 按字节下标取样式。宽度表已预算好，这里留给绘制/命中/`::first-letter`。
     #[allow(dead_code)]
     pub(super) fn style_at(&self, at: usize) -> Option<&RunStyle> {
         let piece = self.piece_at(at)?;
         self.styles.get(self.pieces[piece].style)
     }
 
-    /// 字节下标 `at` 处那个字符的前进量。超出表长给 0。
-    ///
-    /// 表在 [`collect`] 那一趟里已经填好了（见 [`Collector::push_widths`]），这里只读。
+    /// 字节下标 `at` 处字符的前进量（超出表长给 0）。表在 `collect` 那趟填好，这里只读。
     pub(super) fn width_at(&self, at: usize) -> f32 {
         self.widths.get(at).copied().unwrap_or(0.0)
     }
 
-    /// 断点 `at` 落在某个 ruby 容器**内部**吗。
-    /// 容器不许拆到两行（注音要跟基字）；起止两边是合法断点，只有夹在中间才否掉。
+    /// 断点 `at` 落在 ruby 容器内部吗（容器不拆，注音要跟基字）。
     /// 表按起点升序，二分找最后一个起点早于 `at` 的容器。
     pub(super) fn breaks_ruby(&self, at: usize) -> bool {
         let idx = self.rubies.partition_point(|span| span.start < at);
         idx > 0 && at < self.rubies[idx - 1].end
     }
 
-    /// 正好落在 `at` 上的图片。
-    #[allow(dead_code)] // 图片宽度已进 `widths`，这里留给命中/绘制路径
+    /// `at` 落在原子盒内部吗 / 该盒起点（硬切退路：整块挪行，不许切在盒里）。
+    pub(super) fn atom_at(&self, at: usize) -> Option<usize> {
+        let idx = self.atoms.partition_point(|span| span.start < at);
+        (idx > 0 && at < self.atoms[idx - 1].end).then(|| self.atoms[idx - 1].start)
+    }
+    /// 正好落在 `at` 上的图片。#[allow(dead_code)] 宽度已进 `widths`，留给命中/绘制。
+    #[allow(dead_code)]
     fn image_at(&self, at: usize) -> Option<&ImageAtom> {
         let idx = self.images.partition_point(|im| im.at < at);
         self.images.get(idx).filter(|im| im.at == at)
@@ -1799,11 +1800,10 @@ impl<'a> Ctx<'a> {
                     .filter(|at| !break_banned(text, *at, style.hyphens, keep_all))
                     .collect()
             };
-            // ruby 容器不许拆开排到两行上：落在容器**内部**的断点全部摘掉，起止两边留着
-            //（起点那一格是「整个容器挪到下一行」，终点那一格是容器之后的正常断行）。
-            // `word-break: break-all` 那一档同样要摘：它放开的是正文的断行机会，
-            // 不是把注音与它的基字分家 —— 那样上一行只剩基字、下一行只剩注音。
+            // ruby 容器与行内原子盒都不许拆：摘掉内部断点，起止两边留着。
+            // break-all 放开的是正文断行机会，不是把注音与基字分家。
             breaks.retain(|at| !collected.breaks_ruby(*at));
+            breaks.retain(|at| collected.atom_at(*at).is_none());
             if let Some(size) = super::combine_groups::group_size(style.text_combine) {
                 combine::add_breaks(collected, &hard, &mut breaks, size);
             }
