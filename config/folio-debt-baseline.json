@@ -43,7 +43,7 @@
     "crates/folio-fonts/src/text/load.rs": 1207,
     "crates/folio-format/src/css/computed.rs": 1478,
     "crates/folio-format/src/css/computed/apply.rs": 1284,
-    "crates/folio-format/src/css/computed/apply/values.rs": 1077,
+    "crates/folio-format/src/css/computed/apply/values.rs": 1074,
     "crates/folio-format/src/css/computed/tests.rs": 3883,
     "crates/folio-format/src/css/value.rs": 1057,
     "crates/folio-format/src/doc.rs": 1119,

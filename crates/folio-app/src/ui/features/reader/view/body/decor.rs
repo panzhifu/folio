@@ -17,7 +17,7 @@ use folio_core::content::format::css::computed::BorderStyle;
 use gpui_kit::{
     AnyElement, App, Background, BoxShadow, Corners, Div, Entity, EntityId, Hsla, IntoElement,
     ParentElement as _, PathBuilder, Pixels, Point, RenderImage, Styled, Window, div, img,
-    linear_color_stop, linear_gradient, point, px, relative, svg,
+    linear_color_stop, linear_gradient, linear_gradient_stops, point, px, relative, svg,
 };
 
 /// 把要盖在纸上的那一个多边形填进场景。顶点已经带在元素坐标里（与字形的 `run.x` /
@@ -123,7 +123,7 @@ pub(super) fn fill_rounded_quad(
         .into_any_element()
 }
 
-/// 一层两色标 `linear-gradient`：裁剪盒就是它的背景定位与绘制区域，圆角与底色同源。
+/// 一层二到四色标 `linear-gradient`：裁剪盒就是它的背景定位与绘制区域，圆角与底色同源。
 ///
 /// 角度已是 gpui 口径（0 = 朝上，顺时针，与 CSS 的 `<angle>` 一致）；`background-origin`
 /// 的相位不作用于渐变（CSS 里渐变的尺寸基准就是定位盒），所以这里按裁剪盒铺满。
@@ -134,18 +134,25 @@ fn gradient_child(decor: &BlockDecor, gradient: &BlockGradient) -> AnyElement {
     } else {
         [0.0; 4]
     };
-    let [(from, from_at), (to, to_at)] = gradient.stops;
+    // fork 的 Background 有四个色标槽，按色标数分派构造；`opacity` 逐色标折。
+    let stops: Vec<_> = gradient
+        .stops
+        .iter()
+        .map(|(c, at)| linear_color_stop(c.opacity(decor.opacity), *at))
+        .collect();
+    let background = match stops.as_slice() {
+        [a, b, c, d] => linear_gradient_stops(gradient.angle_deg, [*a, *b, *c, *d]),
+        [a, b, c] => linear_gradient_stops(gradient.angle_deg, [*a, *b, *c]),
+        [a, b] => linear_gradient(gradient.angle_deg, *a, *b),
+        _ => linear_gradient(gradient.angle_deg, stops[0], stops[0]),
+    };
     div()
         .absolute()
         .left(px(bg_x))
         .top(px(bg_top))
         .w(px(bg_w))
         .h(px(bg_h))
-        .bg(linear_gradient(
-            gradient.angle_deg,
-            linear_color_stop(from.opacity(decor.opacity), from_at),
-            linear_color_stop(to.opacity(decor.opacity), to_at),
-        ))
+        .bg(background)
         .corner_radii(Corners {
             top_left: px(radius[0]),
             top_right: px(radius[1]),

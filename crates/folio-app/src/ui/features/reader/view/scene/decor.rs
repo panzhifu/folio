@@ -95,11 +95,11 @@ pub struct BlockPicture {
 }
 
 /// 一块 `linear-gradient` 背景：角度按 gpui 口径（0 = 朝上、顺时针，CSS 角度），
-/// 两个色标的位置都是 0–1。色已折成 `Hsla`（水墨那一档再去饱和）。
+/// 二到四个色标的位置都是 0–1。色已折成 `Hsla`（水墨那一档再去饱和）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct BlockGradient {
     pub angle_deg: f32,
-    pub stops: [(Hsla, f32); 2],
+    pub stops: Vec<(Hsla, f32)>,
 }
 
 /// 整窗背板四边各外扩多少逻辑像素。

@@ -38,8 +38,8 @@ pub struct BackgroundLayer {
 /// 角度 `None` 是 CSS 的缺省 `to bottom`；色标位置 `None` 是浏览器按相邻色标均分的那种。
 /// 这里不做 px 折算，也不把颜色折成主题色 —— 那是绘制期的事。
 ///
-/// **只收两个色标**：pinned GPUI 的 `Background` 只有两个 `LinearColorStop` 槽，
-/// 三标及以上在解析期就整条判不认识（`ignored`），而不是悄悄用首尾近似。
+/// **收二到四个色标**：pinned GPUI fork 的 `Background` 有四个 `LinearColorStop` 槽，
+/// 五标及以上在解析期整条判不认识（`ignored`），而不是悄悄截断中间色。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LinearGradient {
     pub angle_deg: Option<f32>,

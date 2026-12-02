@@ -585,11 +585,10 @@ pub(super) fn parse_background_image_list(
     })
 }
 
-/// `linear-gradient([<angle> | to <side>], <color-stop>, <color-stop>)` 的受限子集。
+/// `linear-gradient([<angle> | to <side>], <color-stop>...)` 的受限子集。
 ///
-/// 只收**两个**色标：当前 GPUI 的背景只有两个 `LinearColorStop` 槽，第三色标没法
-/// 原样送过去；拿首尾两色假装三段渐变会把中间那一截画错，所以多于两标整条判不认识，
-/// 宁可让 `ignored` 说话也不画一截假渐变。
+/// 收**二到四个**色标：fork 的 `Background` 有四个槽，五标及以上整条判不认识，
+/// 不截断中间色。位置没写的端点补 0/1，中间色标按相邻位置均分后交给绘制期。
 ///
 /// 角度收 `<number>deg`（含 0，负值按 CSS 角度取模）、方向关键字 `to top|right|bottom|left`
 /// 与两者组合；色标是 `parse_color` 认得的颜色，可跟一个百分比 `0%–100%`。其余
@@ -603,17 +602,18 @@ pub(super) fn parse_linear_gradient(token: &str) -> Option<LinearGradient> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
-    // 有无前置角度两种写法：两色标（2 段）或角度 + 两色标（3 段）。
-    if parts.len() < 2 || parts.len() > 3 {
+    // 有无前置角度两种写法：色标 2..=4 个（加上角度最多 5 段）。
+    if parts.len() < 2 || parts.len() > 5 {
         return None;
     }
     let (angle_deg, stops_start) =
         parse_gradient_angle(&parts[0]).map_or((None, 0), |a| (Some(a), 1));
-    if parts.len().saturating_sub(stops_start) != 2 {
+    let stop_count = parts.len().saturating_sub(stops_start);
+    if !(2..=4).contains(&stop_count) {
         return None;
     }
-    let mut stops = Vec::with_capacity(2);
-    for (i, part) in parts[stops_start..].iter().enumerate() {
+    let mut stops = Vec::with_capacity(stop_count);
+    for part in &parts[stops_start..] {
         let (color_text, position) = split_color_stop(part)?;
         let color = parse_color(color_text)?;
         let position = match position {
@@ -626,15 +626,12 @@ pub(super) fn parse_linear_gradient(token: &str) -> Option<LinearGradient> {
                 Some(pct / 100.0)
             }
         };
-        // 没写位置的端点补齐 0 / 1；两个显式位置可以任意（含重合），GPUI 的
-        // shader 按 colors[0].percentage / colors[1].percentage 取渐变线。
-        let position = match (i, position) {
-            (0, None) => Some(0.0),
-            (1, None) => Some(1.0),
-            (_, p) => p,
-        };
         stops.push(GradientStop { color, position });
     }
+    // 没写位置的端点补 0/1；中间色标留 None，绘制期按相邻位置均分（scene 层已有兜底）。
+    let last = stops.len() - 1;
+    if stops[0].position.is_none() { stops[0].position = Some(0.0); }
+    if stops[last].position.is_none() { stops[last].position = Some(1.0); }
     Some(LinearGradient { angle_deg, stops })
 }
 
@@ -1070,7 +1067,7 @@ mod tests {
             .expect("对角关键字也接住");
         assert_eq!(g.angle_deg, Some(225.0));
         assert!(parse_linear_gradient("linear-gradient(to top top, red, blue)").is_none());
-        assert!(parse_linear_gradient("linear-gradient(red, blue, green)").is_none());
+        assert!(parse_linear_gradient("linear-gradient(red, blue, green, yellow, purple)").is_none());
         assert!(parse_linear_gradient("linear-gradient(red 120%, blue)").is_none());
         assert!(parse_linear_gradient("radial-gradient(red, blue)").is_none());
     }

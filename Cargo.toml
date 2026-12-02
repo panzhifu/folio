@@ -177,11 +177,11 @@ async-task = { git = "https://github.com/smol-rs/async-task.git", rev = "b4486cd
 # Apple/Windows 也必须使用支持 PageCurlMeshes 的对应渲染器。
 # 升级：先推送 fork，统一六处 rev，再 cargo update 对应六个包并验证目标平台。
 # 不提交仓库外 path 覆盖；上游收齐相关接口后才能一起撤除这些补丁。
-gpui-pre = { git = "https://github.com/panzhifu/gpui-folio", rev = "bae92a85c1d9acdc3c051d543f6162f6ce2805c7" }
-gpui-pre-wgpu = { git = "https://github.com/panzhifu/gpui-folio", rev = "bae92a85c1d9acdc3c051d543f6162f6ce2805c7" }
-gpui-pre-platform = { git = "https://github.com/panzhifu/gpui-folio", rev = "bae92a85c1d9acdc3c051d543f6162f6ce2805c7" }
-gpui-pre-apple = { git = "https://github.com/panzhifu/gpui-folio", rev = "bae92a85c1d9acdc3c051d543f6162f6ce2805c7" }
-gpui-pre-windows = { git = "https://github.com/panzhifu/gpui-folio", rev = "bae92a85c1d9acdc3c051d543f6162f6ce2805c7" }
+gpui-pre = { git = "https://github.com/panzhifu/gpui-folio", rev = "6e621e286c6716af253371a33088bdf9027affbe" }
+gpui-pre-wgpu = { git = "https://github.com/panzhifu/gpui-folio", rev = "6e621e286c6716af253371a33088bdf9027affbe" }
+gpui-pre-platform = { git = "https://github.com/panzhifu/gpui-folio", rev = "6e621e286c6716af253371a33088bdf9027affbe" }
+gpui-pre-apple = { git = "https://github.com/panzhifu/gpui-folio", rev = "6e621e286c6716af253371a33088bdf9027affbe" }
+gpui-pre-windows = { git = "https://github.com/panzhifu/gpui-folio", rev = "6e621e286c6716af253371a33088bdf9027affbe" }
 
 # release 以移动包体积优先；LTO、strip、panic=abort 也作用于桌面。
 # panic=abort 不提供 unwind 恢复。

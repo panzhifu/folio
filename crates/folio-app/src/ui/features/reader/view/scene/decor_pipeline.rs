@@ -192,22 +192,25 @@ pub(in crate::ui::features::reader) fn place_decorations(
         let mut background_images = Vec::new();
         for layer in &seed.background_images {
             if let Some(gradient) = &layer.gradient {
-                // 解析期保证恰好两个色标；角度缺省是 CSS 的 `to bottom`（gpui 口径 180）。
-                let [from, to] = gradient.stops.as_slice() else {
-                    continue;
-                };
+                // 解析期保证二到四个色标；角度缺省是 CSS 的 `to bottom`（gpui 口径 180）。
                 let stop = |stop: &folio_core::content::format::css::computed::GradientStop,
-                            default: f32| {
+                            i: usize, len: usize| {
                     (
                         run_color(Some(stop.color), foreground),
-                        stop.position.unwrap_or(default),
+                        stop.position.unwrap_or(if i == 0 { 0.0 } else if i + 1 == len { 1.0 } else { 0.5 }),
                     )
                 };
+                let stops = gradient
+                    .stops
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| stop(s, i, gradient.stops.len()))
+                    .collect();
                 background_images.push(BlockBackgroundImage {
                     picture: None,
                     gradient: Some(BlockGradient {
                         angle_deg: gradient.angle_deg.unwrap_or(180.0),
-                        stops: [stop(from, 0.0), stop(to, 1.0)],
+                        stops,
                     }),
                 });
                 continue;

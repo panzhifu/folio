@@ -1590,8 +1590,8 @@ fn a_short_background_list_cycles_over_the_layers() {
     );
 }
 
-/// 两色标 `linear-gradient` 现在是**真生效**的背景层：解析进 `background_layers`，
-/// 不占 `ignored`。三层及以上的渐变仍整条判不认识（GPUI 只有两个色标槽）。
+/// 二到四色标 `linear-gradient` 是真生效的背景层：解析进 `background_layers`，
+/// 不占 `ignored`。五层及以上仍整条判不认识（fork 只有四个色标槽）。
 #[test]
 fn a_gradient_background_is_applied_and_three_stops_are_not() {
     let page = author(
@@ -1612,9 +1612,9 @@ fn a_gradient_background_is_applied_and_three_stops_are_not() {
 
     let page = author(
         "<p class=t>正文</p>",
-        ".t { background-image: linear-gradient(red, green, blue) }",
+        ".t { background-image: linear-gradient(red, green, blue, yellow, purple) }",
     );
-    assert_eq!(page.styled.ignored, 1, "三色标不该被偷偷截成两色");
+    assert_eq!(page.styled.ignored, 1, "五色标整条不接，不截断");
     assert!(style(&page, class(&page, "t")).background_layers.is_empty());
 
     // 四值边缘语法：两轴各一个边缘锚点加内推偏移，和图层一起进样式。

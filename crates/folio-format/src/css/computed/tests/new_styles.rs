@@ -593,3 +593,29 @@ fn list_style_position_inside_is_inherited() {
     assert_eq!(page.styled.ignored, 0);
     assert_eq!(short.styled.ignored, 0, "简写里的 inside 认得");
 }
+
+/// 三/四色标渐变进背景层：位置没写的中间色标按两侧均分，五色标整条作废。
+#[test]
+fn linear_gradient_accepts_three_and_four_stops() {
+    let page = author(
+        "<p class=t>正文</p>",
+        ".t { background: linear-gradient(red, green, blue) }",
+    );
+    let own = style(&page, tag(&page, "p"));
+    let g = own.background_layers[0].gradient.as_ref().unwrap();
+    assert_eq!(g.stops.len(), 3);
+    assert_eq!(g.stops[0].position, Some(0.0));
+    assert_eq!(g.stops[2].position, Some(1.0));
+    assert_eq!(g.stops[1].position, None, "中间色标留给绘制期均分");
+    assert_eq!(page.styled.ignored, 0);
+
+    let four = author(
+        "<p class=t>正文</p>",
+        ".t { background: linear-gradient(45deg, red 0%, green 30%, blue 60%, yellow 100%) }",
+    );
+    let g4 = style(&four, tag(&four, "p")).background_layers[0]
+        .gradient.clone().unwrap();
+    assert_eq!(g4.stops.len(), 4);
+    assert_eq!(g4.angle_deg, Some(45.0));
+    assert_eq!(g4.stops[2].position, Some(0.6));
+}
