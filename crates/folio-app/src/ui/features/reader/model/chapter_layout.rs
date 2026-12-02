@@ -36,13 +36,11 @@ mod row_unit;
 pub use row_unit::RowUnit;
 
 /// 打开统一文档接口；界面按 `kind()` 分流，不再按格式查 provider。
-/// `Arc` 供书本状态与图片字节来源共用文档。
 pub fn open(path: &Path) -> folio_core::Result<Arc<dyn folio_core::content::document::Document>> {
     Ok(Arc::from(folio_core::content::document::open(path)?))
 }
 
-/// 章节源文本 → 交给排版层的 XHTML 片段。
-/// `<body>` 不在（纯片段或畸形 XHTML）时退回文档根：排版层只认「从这里往下找内容」。
+/// 章节源文本 → 排版层 XHTML 片段；`<body>` 不在（纯片段/畸形）时退回文档根。
 pub fn body_of(dom: &Dom) -> NodeId {
     dom.elements()
         .find(|(id, _)| dom.tag_name(*id) == Some("body"))
@@ -987,6 +985,7 @@ impl Document {
                             font_smoothing: run.style.font_smoothing,
                             opacity: run.style.opacity,
                             transform: run.style.transform,
+                            rotate_glyph: run.style.rotate_glyph,
                         }));
                     }
                     if let Some(j) = justify {
@@ -1043,6 +1042,7 @@ impl Document {
                             font_smoothing: marker.style.font_smoothing,
                             opacity: marker.style.opacity,
                             transform: marker.style.transform,
+                            rotate_glyph: None,
                         }));
                     }
                 }

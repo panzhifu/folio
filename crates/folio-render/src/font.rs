@@ -143,6 +143,9 @@ pub struct RunStyle {
     /// 竖排数字并格（横排折成 `None`）。
     pub text_combine: TextCombine,
     pub vertical_lr: bool,
+    /// 竖排 `text-orientation: sideways` 的逐字形旋转角（弧度）；其余为 None。
+    /// 只转墨迹，不改 advance / 命中；角度口径与 `WritingMode::project_delta` 同源。
+    pub rotate_glyph: Option<f32>,
 }
 
 impl std::hash::Hash for RunStyle {
@@ -163,7 +166,9 @@ impl std::hash::Hash for RunStyle {
         (self.decoration_style as u8).hash(state);
         self.decoration_color.hash(state);
         self.decoration_thickness.map(f32::to_bits).hash(state);
-        self.decoration_underline_offset.map(f32::to_bits).hash(state);
+        self.decoration_underline_offset
+            .map(f32::to_bits)
+            .hash(state);
         self.link.hash(state);
         // 影子表：条数 + 逐条按值（`TextShadow` 自己实现了 Hash，f32 走 `to_bits`）。
         self.text_shadows.len().hash(state);
@@ -194,6 +199,7 @@ impl std::hash::Hash for RunStyle {
         }
         self.text_combine.hash(state);
         self.vertical_lr.hash(state);
+        self.rotate_glyph.map(f32::to_bits).hash(state);
     }
 }
 
@@ -293,6 +299,17 @@ impl RunStyle {
                 TextCombine::None
             },
             vertical_lr: style.writing_mode == WritingMode::VerticalLr,
+            rotate_glyph: if style.writing_mode.is_vertical()
+                && style.text_orientation == folio_format::css::computed::TextOrientation::Sideways
+            {
+                Some(if style.writing_mode == WritingMode::VerticalRl {
+                    std::f32::consts::FRAC_PI_2
+                } else {
+                    -std::f32::consts::FRAC_PI_2
+                })
+            } else {
+                None
+            },
         }
     }
 
@@ -553,6 +570,42 @@ mod tests {
                 ..Default::default()
             }),
             "形状不同必须去重成两格"
+        );
+    }
+
+    /// 竖排 sideways 才给旋转角；横排 / upright / mixed 都不转墨迹。
+    #[test]
+    fn sideways_vertical_rotates_only_in_vertical_mode() {
+        use folio_format::css::computed::{TextOrientation, WritingMode};
+        let base = ComputedStyle {
+            text_orientation: TextOrientation::Sideways,
+            ..Default::default()
+        };
+        assert!(RunStyle::new(&base).rotate_glyph.is_none(), "横排不转");
+        let rl = ComputedStyle {
+            writing_mode: WritingMode::VerticalRl,
+            ..base.clone()
+        };
+        let angle = RunStyle::new(&rl)
+            .rotate_glyph
+            .expect("竖排 sideways 给角度");
+        assert!((angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        let lr = ComputedStyle {
+            writing_mode: WritingMode::VerticalLr,
+            ..base.clone()
+        };
+        let angle = RunStyle::new(&lr)
+            .rotate_glyph
+            .expect("竖排 sideways 给角度");
+        assert!((angle + std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        let upright = ComputedStyle {
+            writing_mode: WritingMode::VerticalRl,
+            text_orientation: TextOrientation::Upright,
+            ..Default::default()
+        };
+        assert!(
+            RunStyle::new(&upright).rotate_glyph.is_none(),
+            "upright 字直立"
         );
     }
 }

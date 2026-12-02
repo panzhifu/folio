@@ -39,6 +39,7 @@ pub(crate) fn inherit_from(parent: &ComputedStyle) -> ComputedStyle {
         // `writing-mode` 在 CSS 里同样可继承，理由与上面那一行一模一样：竖排的本子只在
         // `<html>` 或 `<body>` 上写一次，整棵子树靠这一行拿到那一根推进轴。
         writing_mode: parent.writing_mode,
+        text_orientation: parent.text_orientation,
         color: parent.color,
         // 「在一条链接里」按继承传播：链接里的 `<span>`、`<b>` 与其中的文本都算链接的一部分，
         // 与下面装饰线那一格同一个理由。它不是 CSS 属性，判据见 `ComputedStyle::link`。

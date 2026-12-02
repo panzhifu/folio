@@ -116,6 +116,7 @@ pub(super) fn paint_shadows(window: &mut Window, origin: Point<Pixels>, run: &Gl
         None => shape(window, run),
     };
     let origin = transformed_origin(origin, run, &shaped);
+    let rot = run.rotate_glyph.map(gpui_kit::Radians);
     for shadow in run.text_shadows.iter() {
         let base =
             crate::ui::foundation::style::run_color(shadow.color, run.color).opacity(run.opacity);
@@ -125,14 +126,27 @@ pub(super) fn paint_shadows(window: &mut Window, origin: Point<Pixels>, run: &Gl
                 ..base
             };
             for_each_glyph(run, &shaped, |x, y, shaped_run, glyph| {
-                let _ = window.paint_glyph_with_mode(
-                    point(origin.x + px(x + dx), origin.y + px(y + dy)),
-                    shaped_run.font_id,
-                    glyph.id,
-                    font_size,
-                    shade,
-                    rendering_mode(run.font_smoothing),
-                );
+                let at = point(origin.x + px(x + dx), origin.y + px(y + dy));
+                let mode = rendering_mode(run.font_smoothing);
+                let _ = match rot {
+                    Some(angle) => window.paint_glyph_rotated(
+                        at,
+                        shaped_run.font_id,
+                        glyph.id,
+                        font_size,
+                        shade,
+                        mode,
+                        angle,
+                    ),
+                    None => window.paint_glyph_with_mode(
+                        at,
+                        shaped_run.font_id,
+                        glyph.id,
+                        font_size,
+                        shade,
+                        mode,
+                    ),
+                };
             });
         }
     }
@@ -197,10 +211,7 @@ fn paint_decor_line(
             // 这里给的是形状近似，不是逐像素等价）。
             let h = px(super::marks::WAVE_HEIGHT);
             super::marks::paint_wave(
-                Bounds::new(
-                    point(at.x, at.y - h / 2.0),
-                    size(width, h),
-                ),
+                Bounds::new(point(at.x, at.y - h / 2.0), size(width, h)),
                 color,
                 window,
             );

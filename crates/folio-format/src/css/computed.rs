@@ -1,13 +1,9 @@
 //! 把命中的声明算成 `ComputedStyle`：一条声明进哪几个字段 + 继承 + 沿树展开。
-//!
 //! 单个值怎么解成 Rust 在 [`super::value`]；这里只管属性名到字段的对应关系。
-//!
-//! 支持面就是 `computed/apply.rs` 里那批 match 臂（一条声明写进哪几个字段），加上
-//! [`KNOWN_UNIMPLEMENTED`]（认得、这一版不生效）。清单外的声明**被忽略而不是报错**，
-//! 因为真实出版书里总有些用不上的声明，为一两个 `transform` 让整本书排版失败
-//! 是最糟的失败方式。
+//! 支持面是 `apply.rs` 的 match 臂 + [`KNOWN_UNIMPLEMENTED`]；清单外的声明忽略而非报错。
 mod cascade;
 mod derived;
+mod grid_areas;
 mod grid_names;
 mod known;
 mod types;
@@ -30,7 +26,7 @@ pub use types2::{
 };
 pub use types3::{
     AlignContent, AlignItems, FlexDirection, FlexWrap, GridAutoFlow, GridNames, JustifyContent,
-    JustifySelf,
+    JustifySelf, TextOrientation,
 };
 
 use crate::dom::NodeId;
@@ -146,12 +142,10 @@ impl Direction {
 /// 一段文字的推进轴与行的堆叠方向，即 CSS 的 `writing-mode`。它与 [`Direction`] 是
 /// **两根独立的轴**：`direction` 改「一行里的字符往哪边排、`start`/`end` 落在物理的
 /// 哪一边」，行的推进轴不变；`writing-mode` 改「字沿哪根轴推进、行沿哪根轴堆」。
-/// 竖排的本子通常两样都写（`vertical-rl` 的书列序天然从右往左）。
-///
-/// 落地程度：排版层真按这一根轴排了——「逻辑横排 + 一次转置」，`assemble` 统一投影，
-/// shaping/命中/选区不用改，轴的物理投影只在 `WritingMode::project` / `project_delta`。
-/// 明确降级三处：盒模型边是物理的；连续滚动/双页回退横排；行内图片不转置。
-/// 触发源只有书的 CSS，读者那一档没加（理由在 `chapter_layout` 的 `reader_rules`）。
+/// 竖排本通常两样都写（`vertical-rl` 书列序天然从右往左）。落地程度：排版层真按此轴排了
+/// （「逻辑横排 + 一次转置」，`assemble` 统一投影，shaping/命中/选区不用改，投影只在
+/// `WritingMode::project` / `project_delta`）。降级三处：盒模型边是物理的；连续滚动/双页
+/// 回退横排；行内图片不转置。触发源只有书的 CSS，读者档没加（见 `reader_rules`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum WritingMode {
     /// 横排：字沿 `+x` 推进，行沿 `+y` 堆。CSS 的初值。
@@ -599,6 +593,8 @@ pub struct ComputedStyle {
     pub direction: Direction,
     /// 推进轴（`writing-mode`），可继承；落地程度见 [`WritingMode`]。
     pub writing_mode: WritingMode,
+    /// `text-orientation`：竖排字形朝向（可继承）。
+    pub text_orientation: TextOrientation,
     pub text_align: TextAlign,
     /// `text-justify`：两端对齐时余量往哪种隙摊。见 [`TextJustify`]；CSS 里**可继承**。
     pub text_justify: TextJustify,
@@ -699,7 +695,6 @@ pub struct ComputedStyle {
     pub text_combine: TextCombine,
     /// `text-size-adjust`：阅读器字号提示（100% = 不缩放）。
     pub text_size_adjust: Option<f32>,
-    // `grid-template-*` 轨道（不继承）；命名线与子项起点名见 `types3::GridNames`。
     pub grid_template_columns: Arc<[GridTrack]>,
     pub grid_template_rows: Arc<[GridTrack]>,
     pub grid_names: GridNames,
@@ -934,6 +929,7 @@ impl Default for ComputedStyle {
             font_smoothing: FontSmoothing::Auto,
             direction: Direction::Ltr,
             writing_mode: WritingMode::HorizontalTb,
+            text_orientation: TextOrientation::default(),
             text_align: TextAlign::Start,
             text_justify: TextJustify::Auto,
             image_scale: crate::css::ImageScale::default(),
@@ -1138,6 +1134,7 @@ impl std::hash::Hash for ComputedStyle {
         (self.font_smoothing as u8).hash(h);
         (self.direction as u8).hash(h);
         (self.writing_mode as u8).hash(h);
+        self.text_orientation.hash(h);
         (self.text_align as u8).hash(h);
         (self.text_justify as u8).hash(h);
         (self.image_scale as u8).hash(h);

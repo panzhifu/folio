@@ -114,14 +114,22 @@ fn webkit_and_epub_writing_mode_are_the_same_property() {
     }
 }
 
-/// `text-orientation: mixed` 是初值，收下等于没改；`upright` / `sideways` 要逐字形旋转，
-/// 排版层还没有那条路，照实计不认识。
+/// `text-orientation` 三档都接；旋转在竖排绘制期按 `sideways` 兑现。
 #[test]
-fn text_orientation_mixed_is_a_no_op_but_upright_is_not() {
-    let mixed = author("<p>x</p>", "p { text-orientation: mixed }");
-    assert_eq!(mixed.styled.ignored, 0);
-    let upright = author("<p>x</p>", "p { text-orientation: upright }");
-    assert_eq!(upright.styled.ignored, 1, "upright 还没做，不许假装接住");
+fn text_orientation_accepts_all_three_modes() {
+    use crate::css::computed::TextOrientation;
+    for (word, want) in [
+        ("mixed", TextOrientation::Mixed),
+        ("upright", TextOrientation::Upright),
+        ("sideways", TextOrientation::Sideways),
+    ] {
+        let css = format!("p {{ text-orientation: {word} }}");
+        let page = author("<p>x</p>", &css);
+        assert_eq!(page.styled.ignored, 0, "{css}");
+        assert_eq!(style(&page, tag(&page, "p")).text_orientation, want);
+    }
+    let bad = author("<p>x</p>", "p { text-orientation: diagonal }");
+    assert_eq!(bad.styled.ignored, 1);
 }
 
 /// `color: initial` 落成「读者主题的正文色」，不是写死黑色。

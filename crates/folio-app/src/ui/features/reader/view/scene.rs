@@ -269,10 +269,10 @@ impl Scene {
                                 unit.emphasis_color.map(|c| run_color(Some(c), foreground)),
                                 unit.emphasis_position,
                             )
-                            // 字距与两端对齐：绘制在 run 内逐字右推。
                             .smoothing(unit.font_smoothing)
                             .opacity(unit.opacity)
                             .transform(unit.transform)
+                            .rotated(unit.rotate_glyph)
                             .spacing(unit.letter_spacing, unit.justify, unit.justify_shift)
                             .clipped_to(clip), // overflow 祖先的矩形裁剪（屏幕坐标）
                         );

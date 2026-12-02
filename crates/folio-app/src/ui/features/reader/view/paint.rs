@@ -31,6 +31,7 @@ use crate::ui::features::reader::model::session::ReaderSession;
 mod bold;
 mod decorations;
 pub(in crate::ui::features::reader) mod marks;
+mod rotate;
 use decorations::{
     paint_emphasis, paint_run_decorations, paint_shadows, rendering_mode, transformed_origin,
 };
@@ -100,6 +101,8 @@ pub struct GlyphRun {
     pub font_smoothing: FontSmoothing,
     pub opacity: f32,
     pub transform: Option<Transform>,
+    /// 竖排 sideways 的逐字形旋转角（弧度）。只转墨迹，不改 advance/命中。
+    pub rotate_glyph: Option<f32>,
     /// 折页那一档给这条 run 的裁剪：按字的**平面位置**判它在不在这一张纸上。两张纸
     /// 各带一个，判据严格互补（[`turn_animation::Cut::keeps`]），所以折线上的字只归一张画
     /// —— 两边都留会画两遍，两边都丢会留一道缝。斜线按点裁，竖棍式判据表达不了它。
@@ -153,6 +156,7 @@ impl GlyphRun {
             font_smoothing: FontSmoothing::Auto,
             opacity: 1.0,
             transform: None,
+            rotate_glyph: None,
             cut: None,
             clip: None,
         }
@@ -171,6 +175,12 @@ impl GlyphRun {
 
     pub fn transform(mut self, transform: Option<Transform>) -> Self {
         self.transform = transform;
+        self
+    }
+
+    /// 逐 run 的字形旋转角（弧度），场景层从 `RowUnit` 递过来。
+    pub fn rotated(mut self, angle: Option<f32>) -> Self {
+        self.rotate_glyph = angle;
         self
     }
 
@@ -708,35 +718,18 @@ fn paint_run(
         )
     });
     let __t_glyph = crate::ui::features::reader::model::perf::Timer::start();
+    let rot = run.rotate_glyph.map(gpui_kit::Radians);
     let glyphs = for_each_glyph(run, &shaped, |x, y, shaped_run, glyph| {
         let at = point(origin.x + px(x), origin.y + px(y));
-        // 单个字形画不出去（缺字形、图集满）不该让整帧失败：与 gpui 自己的
-        // `paint_line` 一致，忽略即可。
-        let _ = match stroke {
-            Some((stroke_color, stroke_width)) => window.paint_glyph_with_stroke(
-                at,
-                shaped_run.font_id,
-                glyph.id,
-                font_size,
-                ink,
-                mode,
-                stroke_color,
-                stroke_width,
-            ),
-            None => {
-                window.paint_glyph_with_mode(at, shaped_run.font_id, glyph.id, font_size, ink, mode)
-            }
-        };
+        // 单个字形画不出去（缺字形、图集满）不该让整帧失败，与 gpui 一致忽略即可。
+        let _ = rotate::paint_glyph_at(
+            window, at, shaped_run.font_id, glyph.id, font_size, ink, mode, rot, stroke,
+        );
         if embolden {
-            // 没有粗体面时的假粗：同一字形再压一遍，水平错开 0.5px。
-            // 只动绘制，不动 shaping / 行宽，所以不会因为「加粗」触发重排。
-            let _ = window.paint_glyph_with_mode(
-                point(at.x + px(0.5), at.y),
-                shaped_run.font_id,
-                glyph.id,
-                font_size,
-                ink,
-                mode,
+            // 没有粗体面时的假粗：同一字形再压一遍，水平错开 0.5px；只动绘制不动行宽。
+            let again = point(at.x + px(0.5), at.y);
+            let _ = rotate::paint_glyph_at(
+                window, again, shaped_run.font_id, glyph.id, font_size, ink, mode, rot, None,
             );
         }
     });

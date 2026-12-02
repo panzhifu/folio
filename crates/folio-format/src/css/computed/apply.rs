@@ -1,4 +1,4 @@
-//! 一条声明如何变成一个计算值：属性分发、简写展开、继承、边框。只对整个 `css` 内部开放。
+//! 一条声明如何变成计算值：属性分发、简写展开、继承、边框。只对 `css` 内部开放。
 
 mod border;
 pub(super) mod boxes;
@@ -6,6 +6,7 @@ mod decor;
 mod enums;
 mod inherit;
 mod values;
+use super::grid_areas::{apply_grid_area, apply_grid_areas};
 use border::apply_border;
 use enums::{
     apply_flex_wrap, apply_grid_auto_flow, apply_list_style_position, apply_white_space,
@@ -19,8 +20,8 @@ use super::{
     AlignContent, AlignItems, BackgroundClip, BorderStyle, BoxSizing, CellVAlign, ComputedStyle,
     DecorationStyle, Direction, Display, FlexDirection, Hyphens, InlineVAlign, JustifyContent,
     JustifySelf, KNOWN_UNIMPLEMENTED, Length, ObjectFit, Overflow, Positioning, RubyAlign,
-    RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign, TextJustify, TextStroke,
-    TextTransform, Visibility,
+    RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign, TextJustify, TextOrientation,
+    TextStroke, TextTransform, Visibility,
 };
 use crate::css::Declaration;
 use crate::css::features;
@@ -134,9 +135,15 @@ pub(super) fn apply(
                 None => false,
             }
         }
-        // `mixed` 是初值（不转）；`upright` / `sideways` 要逐字形旋转，还没那条路。
+        // text-orientation：mixed/upright/sideways 三档都接；旋转在竖排绘制期兑现。
         "text-orientation" | "-epub-text-orientation" | "-webkit-text-orientation" => {
-            value.eq_ignore_ascii_case("mixed")
+            match TextOrientation::parse(value) {
+                Some(v) => {
+                    style.text_orientation = v;
+                    true
+                }
+                None => false,
+            }
         }
         "text-align" => match value.to_ascii_lowercase().as_str() {
             // `start` / `end` 与 `left` / `right` 分开存：前者跟着 `direction` 翻边，
@@ -856,11 +863,9 @@ pub(super) fn apply(
             }
             None => false,
         },
-        // ---- 多栏容器属性（块级容器在排版期消费，解析共用 [`boxes`]）----
         "columns" => boxes::apply_columns(style, value, own, root_px),
         "column-count" => boxes::apply_column_count(style, value),
         "column-width" => boxes::apply_column_width(style, value, own, root_px),
-        // ---- Flex 子项属性 ----
         "flex-grow" => match value.trim().parse::<f32>() {
             Ok(v) if v >= 0.0 => {
                 style.flex_grow = v;
@@ -940,7 +945,6 @@ pub(super) fn apply(
             }
             None => false,
         },
-        // ---- text-emphasis 族 ----
         "text-emphasis" | "-webkit-text-emphasis" | "-epub-text-emphasis" => {
             apply_text_emphasis(style, value)
         }
@@ -963,9 +967,7 @@ pub(super) fn apply(
             }
             None => false,
         },
-        // ---- box-shadow（含 inset / 多值）----
         "box-shadow" | "-webkit-box-shadow" => apply_box_shadow(style, value, own, root_px),
-        // ---- outline / outline-offset ----
         "outline" => apply_outline(style, value, own, root_px),
         "outline-offset" => {
             match edge_length(value.trim(), own, root_px, false) {
@@ -982,7 +984,6 @@ pub(super) fn apply(
                 None => false,
             }
         }
-        // ---- overflow / overflow-x / overflow-wrap ----
         "overflow" | "overflow-x" | "overflow-y" => {
             let which = if decl.property.eq_ignore_ascii_case("overflow-x") {
                 0
@@ -1020,7 +1021,6 @@ pub(super) fn apply(
             }
             _ => false,
         },
-        // ---- visibility / table-layout / text-size-adjust ----
         "visibility" => match value.to_ascii_lowercase().as_str() {
             "visible" => {
                 style.visibility = Visibility::Visible;
@@ -1083,17 +1083,17 @@ pub(super) fn apply(
                 },
             }
         }
-        // ---- quotes（两对开合字符）----
         "quotes" => apply_quotes(style, value),
         // `content`：生成盒的文字。open-quote/close-quote 在 cascade 里按继承的
         // quotes 折成字面字符（见 `computed::cascade`），这里先记下意图。
         "content" => apply_content(style, value),
-        // ---- grid 定位（轨道定义 + 子项显式线号）----
         "grid-template-columns" => apply_grid_tracks(style, value, own, root_px, false),
         "grid-template-rows" => apply_grid_tracks(style, value, own, root_px, true),
+        "grid-template-areas" => apply_grid_areas(style, value),
         "grid-auto-flow" => apply_grid_auto_flow(style, value),
         "grid-column" => apply_grid_line(style, true, value),
         "grid-row" => apply_grid_line(style, false, value),
+        "grid-area" => apply_grid_area(style, parent, value),
         "justify-self" => match value.to_ascii_lowercase().as_str() {
             "auto" => {
                 style.justify_self = JustifySelf::Auto;

@@ -110,4 +110,29 @@ pub struct GridNames {
     pub row_lines: std::sync::Arc<[Vec<String>]>,
     pub column_start_name: Option<String>,
     pub row_start_name: Option<String>,
+    /// `grid-template-areas` 的区域矩形：名字 → (行start, 行end, 列start, 列end)，1-based，end 为后一条线。
+    pub area_rects: std::sync::Arc<[(String, (u16, u16, u16, u16))]>,
+}
+
+/// `text-orientation`：竖排里字形朝哪。`Mixed` 初值（拉丁在竖排里按浏览器的
+/// sideways 语义本应旋转，但 fork 早期没有字形旋转通道，一直降级成直立）；
+/// `Upright` 所有字直立；`Sideways` 非竖排文字整体旋转 90°。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TextOrientation {
+    #[default]
+    Mixed,
+    Upright,
+    Sideways,
+}
+
+impl TextOrientation {
+    /// 解析 `mixed` / `upright` / `sideways`（大小写不敏感）。
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value.trim().to_ascii_lowercase().as_str() {
+            "mixed" => Self::Mixed,
+            "upright" => Self::Upright,
+            "sideways" => Self::Sideways,
+            _ => return None,
+        })
+    }
 }

@@ -80,4 +80,6 @@ pub struct RowUnit {
     pub opacity: f32,
     /// `transform`：只改墨迹位置，断行与命中仍按未变换的几何。
     pub transform: Option<Transform>,
+    /// 竖排 `text-orientation: sideways` 的字形旋转角（弧度）；只转墨迹。
+    pub rotate_glyph: Option<f32>,
 }

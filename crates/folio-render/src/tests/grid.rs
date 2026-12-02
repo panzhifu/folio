@@ -245,3 +245,22 @@ fn grid_named_column_line_places_item() {
     assert_eq!(spans.len(), 2);
     assert!(spans[0].0 > spans[1].0, "甲在第二列（x 更大）：{:?}", spans);
 }
+
+/// grid-template-areas 的跨两列区域拿到双倍宽（span 消费点正确）。
+#[test]
+fn grid_area_spanning_two_columns_gets_double_width() {
+    let (dom, laid) = typeset(
+        "<div><span class='a'>甲</span><span class='b'>乙</span></div>",
+        "div{display:grid;grid-template-areas:'a a b';grid-template-columns:40px 40px 40px} \
+         span{margin:0}.a{grid-area:a}.b{grid-area:b}",
+        120.0,
+    );
+    let spans = child_boxes(&dom, &laid, find(&dom, "div"));
+    assert_eq!(spans.len(), 2);
+    assert!(
+        (spans[0].2 - 80.0).abs() < 0.01,
+        "a 跨两列宽 80：{:?}",
+        spans
+    );
+    assert!((spans[1].2 - 40.0).abs() < 0.01, "b 一列宽 40");
+}

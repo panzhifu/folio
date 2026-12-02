@@ -67,3 +67,28 @@ fn grid_named_lines_are_parsed() {
         Some(2)
     );
 }
+
+/// grid-template-areas 二维表格：区域名折成 1-based 矩形线号；非矩形整条作废。
+#[test]
+fn grid_template_areas_parse_to_rects() {
+    let page = author(
+        "<div class=g><span class=a>x</span><span class=b>y</span></div>",
+        ".g { display: grid; grid-template-areas: 'a a . b' 'a a . b'; \
+             grid-template-columns: 40px 40px 40px 40px } \
+         .a { grid-area: a } .b { grid-area: b }",
+    );
+    let g = style(&page, tag(&page, "div"));
+    let rects = &g.grid_names.area_rects;
+    assert_eq!(rects.len(), 2);
+    let a = rects.iter().find(|(n, _)| n == "a").unwrap().1;
+    let b = rects.iter().find(|(n, _)| n == "b").unwrap().1;
+    assert_eq!(a, (1, 3, 1, 3), "a 占两行两列");
+    assert_eq!(b, (1, 3, 4, 5), "b 占两行一列");
+    let a_style = style(&page, tag(&page, "span"));
+    assert_eq!(a_style.grid_row_span, 2);
+    assert_eq!(a_style.grid_column_span, 2);
+    assert_eq!(page.styled.ignored, 0);
+
+    let bad = author("<p>x</p>", "p { grid-template-areas: 'a . a' }");
+    assert_eq!(bad.styled.ignored, 1, "非矩形整条作废");
+}
