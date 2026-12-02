@@ -100,3 +100,14 @@ pub enum AlignContent {
     SpaceAround,
     SpaceEvenly,
 }
+
+/// Grid 命名线：模板里 `[name]` 声明的线名，与子项 `grid-column/row: name` 的起点名。
+/// 线名表按线号存：`line_names[i]` 是第 `i+1` 条显式线上的所有名字，长度为轨道数 + 1。
+/// 放在这里只为守 `computed.rs` 的行数基线；字段本身仍归 `ComputedStyle`。
+#[derive(Debug, Clone, Default, PartialEq, Hash)]
+pub struct GridNames {
+    pub column_lines: std::sync::Arc<[Vec<String>]>,
+    pub row_lines: std::sync::Arc<[Vec<String>]>,
+    pub column_start_name: Option<String>,
+    pub row_start_name: Option<String>,
+}

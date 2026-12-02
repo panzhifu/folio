@@ -232,3 +232,16 @@ fn grid_auto_flow_column_fills_down_first() {
     assert!(cells[1].1 > cells[0].1, "第二个填到第一列下一行");
     assert_eq!(cells[2].0, cells[0].0 + 40.0, "满了才换第二列");
 }
+
+/// 命名列线让子项落到指定列：`grid-column: mid` 落在第二列。
+#[test]
+fn grid_named_column_line_places_item() {
+    let (dom, laid) = typeset(
+        "<div><span class='a'>甲</span><span class='b'>乙</span></div>",
+        "div{display:grid;grid-template-columns:[left] 40px [mid] 40px [end]}          span{margin:0}.a{grid-column:mid}",
+        100.0,
+    );
+    let spans = child_boxes(&dom, &laid, find(&dom, "div"));
+    assert_eq!(spans.len(), 2);
+    assert!(spans[0].0 > spans[1].0, "甲在第二列（x 更大）：{:?}", spans);
+}

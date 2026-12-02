@@ -8,12 +8,14 @@
 //! 是最糟的失败方式。
 mod cascade;
 mod derived;
+mod grid_names;
 mod known;
 mod types;
 mod types2;
 mod types3;
 pub use cascade::cascade;
 use derived::first_strong_direction;
+pub use grid_names::resolve_named_line;
 pub(super) use known::KNOWN_UNIMPLEMENTED;
 pub use types::{
     BackgroundAttachment, BackgroundAxis, BackgroundEdge, BackgroundLayer, BackgroundPosition,
@@ -27,7 +29,8 @@ pub use types2::{
     TextStroke, TextTransform, WhiteSpace, WordBreak,
 };
 pub use types3::{
-    AlignContent, AlignItems, FlexDirection, FlexWrap, GridAutoFlow, JustifyContent, JustifySelf,
+    AlignContent, AlignItems, FlexDirection, FlexWrap, GridAutoFlow, GridNames, JustifyContent,
+    JustifySelf,
 };
 
 use crate::dom::NodeId;
@@ -145,17 +148,10 @@ impl Direction {
 /// 哪一边」，行的推进轴不变；`writing-mode` 改「字沿哪根轴推进、行沿哪根轴堆」。
 /// 竖排的本子通常两样都写（`vertical-rl` 的书列序天然从右往左）。
 ///
-/// **落地程度：排版层真的按这一根轴排了**（2026-10-19 那一轮）。架构是「逻辑横排 +
-/// 一次转置」——引擎照旧排横长的带，`Layout::assemble` 的 `transposed` 在折索引前
-/// 把两张表整体投影成物理坐标，shaping、命中与选区一行都不用改；界面唯一该知道轴的
-/// 地方收成本文件的 [`WritingMode::project`] 与 [`project_delta`]。
-///
-/// 明确降级的三处（`LayoutOptions::allow_vertical` 与 `transposed` 的文档）：盒模型
-/// 那几族边是**物理**的；连续滚动与双页对开回退横排；行内图片不转置。
-///
-/// 触发源只有一处，就是书的 CSS：`writing-mode` 在真实竖排书里是**唯一**的竖排来源，
-/// 所以这一格必须先接住层叠，报表才数得出库里哪几本声明了竖排。读者那一档没有加，
-/// 落点埋在 `ui::features::reader::model::chapter_layout` 的 `reader_rules` 注释里。
+/// 落地程度：排版层真按这一根轴排了——「逻辑横排 + 一次转置」，`assemble` 统一投影，
+/// shaping/命中/选区不用改，轴的物理投影只在 `WritingMode::project` / `project_delta`。
+/// 明确降级三处：盒模型边是物理的；连续滚动/双页回退横排；行内图片不转置。
+/// 触发源只有书的 CSS，读者那一档没加（理由在 `chapter_layout` 的 `reader_rules`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum WritingMode {
     /// 横排：字沿 `+x` 推进，行沿 `+y` 堆。CSS 的初值。
@@ -174,7 +170,6 @@ impl WritingMode {
     }
 
     /// 把「内联轴上 `inline`、侧轴上 `cross`」这两个纯量折成物理的 `(x, y)`。
-    ///
     /// 界面那一层（`ui::reader::view` 的绘制与命中）手里的数从来只有这两个纯量：
     /// 「沿字走了多远」与「离基线多远」。横排里它们分别是 x 与 y，竖排里对调。
     /// **符号在 [`Self::project_delta`] 那一句里**，这一句只管哪一格落到哪根轴。
@@ -704,9 +699,10 @@ pub struct ComputedStyle {
     pub text_combine: TextCombine,
     /// `text-size-adjust`：阅读器字号提示（100% = 不缩放）。
     pub text_size_adjust: Option<f32>,
-    /// `grid-template-columns` / `grid-template-rows` 轨道（不继承）。
+    // `grid-template-*` 轨道（不继承）；命名线与子项起点名见 `types3::GridNames`。
     pub grid_template_columns: Arc<[GridTrack]>,
     pub grid_template_rows: Arc<[GridTrack]>,
+    pub grid_names: GridNames,
     /// `grid-auto-flow`：自动放置方向（行/列主序）与是否回填洞。
     pub grid_auto_flow: GridAutoFlow,
     pub quotes: Option<[QuotePair; 2]>,
@@ -997,6 +993,7 @@ impl Default for ComputedStyle {
             text_size_adjust: None,
             grid_template_columns: Arc::from(Vec::new()),
             grid_template_rows: Arc::from(Vec::new()),
+            grid_names: GridNames::default(),
             grid_auto_flow: GridAutoFlow::default(),
             background_clip: BackgroundClip::BorderBox,
             background_origin: BackgroundClip::PaddingBox,
@@ -1233,7 +1230,8 @@ impl std::hash::Hash for ComputedStyle {
             self.grid_template_rows.len(),
             self.grid_auto_flow as u8,
         )
-            .hash(h); // grid 轨道长度
+            .hash(h);
+        self.grid_names.hash(h); // grid 轨道长度
         (self.background_clip as u8).hash(h);
         self.backdrop_blur.map(f32::to_bits).hash(h);
         (self.background_origin as u8).hash(h);

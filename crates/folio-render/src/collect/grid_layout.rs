@@ -72,10 +72,27 @@ impl<'a> Ctx<'a> {
             .iter()
             .map(|&child| {
                 let s = self.style_of(child);
+                // 命名线在 collect 层折成 1-based 线号，grid::place 仍只认数字。
+                let column = s.grid_column_start.or_else(|| {
+                    s.grid_names.column_start_name.as_deref().and_then(|n| {
+                        folio_format::css::computed::resolve_named_line(
+                            &style.grid_names.column_lines,
+                            n,
+                        )
+                    })
+                });
+                let row = s.grid_row_start.or_else(|| {
+                    s.grid_names.row_start_name.as_deref().and_then(|n| {
+                        folio_format::css::computed::resolve_named_line(
+                            &style.grid_names.row_lines,
+                            n,
+                        )
+                    })
+                });
                 crate::grid::Item {
-                    row: s.grid_row_start,
+                    row,
                     row_span: s.grid_row_span,
-                    column: s.grid_column_start,
+                    column,
                     column_span: s.grid_column_span,
                 }
             })

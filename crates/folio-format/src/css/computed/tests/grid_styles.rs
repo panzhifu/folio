@@ -41,3 +41,29 @@ fn grid_auto_flow_parses_all_four_modes() {
         assert_eq!(got, want, "{css}");
     }
 }
+
+/// 命名线 `[name]` 进线名表、子项 `grid-column: name` 进 start-name。
+#[test]
+fn grid_named_lines_are_parsed() {
+    let page = author(
+        "<div class=g><span class=a>x</span></div>",
+        ".g { display: grid; grid-template-columns: [left] 1fr [mid] 1fr [end] } \
+         .a { grid-column: mid }",
+    );
+    let g = style(&page, tag(&page, "div"));
+    assert_eq!(g.grid_template_columns.len(), 2);
+    let lines = &g.grid_names.column_lines;
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0], vec!["left".to_string()]);
+    assert_eq!(lines[1], vec!["mid".to_string()]);
+    assert_eq!(lines[2], vec!["end".to_string()]);
+    let a = style(&page, tag(&page, "span"));
+    assert_eq!(a.grid_names.column_start_name.as_deref(), Some("mid"));
+    assert_eq!(a.grid_column_start, None);
+    assert_eq!(page.styled.ignored, 0);
+    // 名字→线号：mid 是第 2 条线。
+    assert_eq!(
+        crate::css::computed::resolve_named_line(lines, "mid"),
+        Some(2)
+    );
+}

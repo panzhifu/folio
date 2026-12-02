@@ -614,7 +614,9 @@ fn linear_gradient_accepts_three_and_four_stops() {
         ".t { background: linear-gradient(45deg, red 0%, green 30%, blue 60%, yellow 100%) }",
     );
     let g4 = style(&four, tag(&four, "p")).background_layers[0]
-        .gradient.clone().unwrap();
+        .gradient
+        .clone()
+        .unwrap();
     assert_eq!(g4.stops.len(), 4);
     assert_eq!(g4.angle_deg, Some(45.0));
     assert_eq!(g4.stops[2].position, Some(0.6));

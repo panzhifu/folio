@@ -41,7 +41,7 @@
     "crates/folio-core/examples/bench-import.rs": 1208,
     "crates/folio-core/src/ingest/import/tests.rs": 2737,
     "crates/folio-fonts/src/text/load.rs": 1207,
-    "crates/folio-format/src/css/computed.rs": 1478,
+    "crates/folio-format/src/css/computed.rs": 1476,
     "crates/folio-format/src/css/computed/apply.rs": 1284,
     "crates/folio-format/src/css/computed/apply/values.rs": 1074,
     "crates/folio-format/src/css/computed/tests.rs": 3883,

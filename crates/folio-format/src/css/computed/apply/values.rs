@@ -1,10 +1,8 @@
-//! 属性值的解析辅助：简写展开、边框、背景、变换等。
-//!
-//! 从 `css::computed::apply` 切出来只因为 apply.rs 贴着行数上限；
-//! 对外路径不变，仅供 `apply` 内部调用。
+//! 属性值的解析辅助：简写展开、边框、背景、变换等。从 `apply.rs` 切出来守行数基线。
 
 use std::sync::Arc;
 
+use super::super::grid_names::{is_line_name, parse_line_names};
 use super::super::{
     BackgroundAttachment, BackgroundClip, BackgroundLayer, BackgroundPosition, BackgroundRepeat,
     BackgroundSize, BackgroundTile, BorderStyle, Color, ComputedStyle, EmphasisPosition,
@@ -18,14 +16,8 @@ use crate::css::value::{
     parse_font_size, parse_font_weight, parse_line_height, parse_url_token, split_value_tokens,
 };
 
-/// `font` 简写：`[[style] [weight] size [/ line-height] family]`。
-///
-/// **有意不重置没写到的子属性。** CSS 规定 `font` 会把 `font-variant`、`font-stretch`、
-/// `line-height`、`font-size`… 一律拉回初值，而我们的行距与字重是通过 `root_base`
-/// 从读者偏好走进继承链的：一句 `font: 1em serif` 把读者的 1.75 行距改回 `normal`
-/// 是产品级的错，不是排版细节。除此之外按 CSS：字号支持 `/行距`，
-/// 字族取整条候选链并去引号（与 `font-family` 共用一个解析器）。
-/// `small-caps` / `condensed` / `caption` 这类 token 我们不认，整条作废并计 `ignored`。
+/// `font` 简写：`[[style] [weight] size [/ line-height] family]`。有意不重置没写到的
+/// 子属性（行距/字重走读者偏好继承）；字号必需、支持 `/行距`、字族取整条链。
 pub(super) fn apply_font_shorthand(
     style: &mut ComputedStyle,
     parent: &ComputedStyle,
@@ -82,13 +74,9 @@ pub(super) fn apply_font_shorthand(
     true
 }
 
-/// `flex: <grow> <shrink> <basis>` 简写。收 1–3 个 token：
-/// - 单个长度（含 `%`）当 basis，grow=1、shrink=1（`flex: 34%` 的常见写法）；
-/// - 单个数字当 grow，shrink=1、basis=auto（`flex: 1`）；
-/// - `auto` 当 basis=grow=shrink 的初值组合（`flex: auto` → 1 1 auto）；
-/// - 三值形态 `grow shrink basis`，basis 可为长度或 `auto`。
-///
-/// 任一段解析失败整条作废。
+/// `flex: <grow> <shrink> <basis>` 简写：单长度当 basis（grow=shrink=1）、
+/// 单数字当 grow（shrink=1、basis=auto）、`auto` 当 1 1 auto、
+/// 三值形态 `grow shrink basis`（basis 可长度或 auto）。任一段失败整条作废。
 pub(super) fn apply_flex_shorthand(
     style: &mut ComputedStyle,
     own: f32,
@@ -150,9 +138,8 @@ pub(super) fn apply_flex_shorthand(
     true
 }
 
-/// `transform`：只收会建立层叠上下文、绘制侧能兑现的 2D 基本型。
-/// `none` 清掉变换；`translate(x, y)` 与 `scale(s, [sy])` 各折一份。
-/// 其余（rotate / matrix / 3D）整条判不认识，如实计入 ignored。
+/// `transform`：只收绘制侧能兑现的 2D 基本型（`none` / `translate` / `scale`）；
+/// rotate / matrix / 3D 整条判不认识。
 pub(super) fn apply_transform(
     style: &mut ComputedStyle,
     own: f32,
@@ -223,13 +210,12 @@ pub(super) fn apply_transform(
     false
 }
 
-/// `text-emphasis-position` 的主轴/次轴双值。主轴必须是 `over` / `under`，
-/// 次轴（竖排才有视觉意义）必须是 `left` / `right`，单值沿用 CSS 默认 `right`。
+/// `text-emphasis-position`：主轴 `over`/`under`、次轴 `left`/`right`，单值默认 right。
 pub(super) fn parse_text_emphasis_position(value: &str) -> Option<EmphasisPosition> {
     EmphasisPosition::parse(value)
 }
 
-/// `text-emphasis` 简写：`<style> [color] [position]`，位置的两段要连起来读。
+/// `text-emphasis` 简写：`<style> [color] [position]`。
 pub(super) fn apply_text_emphasis(style: &mut ComputedStyle, value: &str) -> bool {
     let parts: Vec<&str> = value.split_whitespace().collect();
     if parts.is_empty() {
@@ -284,7 +270,7 @@ pub(super) fn apply_text_emphasis_style(style: &mut ComputedStyle, value: &str) 
     true
 }
 
-/// `box-shadow`: 逗号分隔的多层，每层 `[inset] <dx> <dy> [blur] [spread] [color]`。
+/// `box-shadow`：逗号分隔多层，每层 `[inset] <dx> <dy> [blur] [spread] [color]`。
 pub(super) fn apply_box_shadow(
     style: &mut ComputedStyle,
     value: &str,
@@ -434,8 +420,7 @@ pub(super) fn apply_quotes(style: &mut ComputedStyle, value: &str) -> bool {
     true
 }
 
-/// `grid-template-columns` / `grid-template-rows`: 空格分隔的轨道
-/// （px/%/fr/minmax(N,M)/auto）。`rows` 决定写进哪一张轨道表。
+/// `grid-template-columns/rows`：空格分隔轨道（px/%/fr/minmax/auto），`[name]` 记命名线。
 pub(super) fn apply_grid_tracks(
     style: &mut ComputedStyle,
     value: &str,
@@ -446,15 +431,24 @@ pub(super) fn apply_grid_tracks(
     if value.trim().eq_ignore_ascii_case("none") {
         if rows {
             style.grid_template_rows = Arc::from(Vec::new());
+            style.grid_names.row_lines = Arc::from(Vec::new());
         } else {
             style.grid_template_columns = Arc::from(Vec::new());
+            style.grid_names.column_lines = Arc::from(Vec::new());
         }
         return true;
     }
     let tokens = split_value_tokens(value.trim());
+    // 命名线 `[name]` 只记名字、不产生尺寸轨道；非法块整条作废。
+    let Some(names) = parse_line_names(&tokens) else {
+        return false;
+    };
     let mut tracks = Vec::with_capacity(tokens.len());
     for token in &tokens {
         let low = token.to_ascii_lowercase();
+        if low.starts_with('[') {
+            continue;
+        }
         if low == "auto" {
             tracks.push(GridTrack::Auto);
             continue;
@@ -499,20 +493,22 @@ pub(super) fn apply_grid_tracks(
     }
     if rows {
         style.grid_template_rows = Arc::from(tracks);
+        style.grid_names.row_lines = Arc::from(names);
     } else {
         style.grid_template_columns = Arc::from(tracks);
+        style.grid_names.column_lines = Arc::from(names);
     }
     true
 }
 
-/// `grid-column` / `grid-row`：`N`、`N / M`、`span N`、`N / span M`。
-/// 只收正整数与 `span`；负线号与 `auto` 之外的自动关键字判不认识。
+/// `grid-column/row`：`N`、`N / M`、`span N`、单端命名线；负线号等判不认识。
 pub(super) fn apply_grid_line(style: &mut ComputedStyle, column: bool, value: &str) -> bool {
     let parts: Vec<&str> = value.split('/').map(str::trim).collect();
     if parts.is_empty() || parts.len() > 2 {
         return false;
     }
     let mut start: Option<u16> = None;
+    let mut start_name: Option<String> = None;
     let mut span: u16 = 1;
     let first = parts[0].to_ascii_lowercase();
     if let Some(n) = first.strip_prefix("span ") {
@@ -520,11 +516,13 @@ pub(super) fn apply_grid_line(style: &mut ComputedStyle, column: bool, value: &s
             Ok(v) if v > 0 => span = v,
             _ => return false,
         }
+    } else if first.parse::<u16>().ok().filter(|&v| v > 0).is_some() {
+        start = first.parse().ok();
+    } else if parts.len() == 1 && is_line_name(&first) {
+        // 单端命名线（双端 name/name 与 area 字符串暂不做）。
+        start_name = Some(first);
     } else {
-        match first.parse::<u16>() {
-            Ok(v) if v > 0 => start = Some(v),
-            _ => return false,
-        }
+        return false;
     }
     if let Some(second) = parts.get(1) {
         let low = second.to_ascii_lowercase();
@@ -543,16 +541,16 @@ pub(super) fn apply_grid_line(style: &mut ComputedStyle, column: bool, value: &s
     if column {
         style.grid_column_start = start;
         style.grid_column_span = span;
+        style.grid_names.column_start_name = start_name;
     } else {
         style.grid_row_start = start;
         style.grid_row_span = span;
+        style.grid_names.row_start_name = start_name;
     }
     true
 }
 
-/// 一条背景长手属性（`background-size` 那一族）的**图层列表**：按顶层逗号切，
-/// 每层各解一次。`url(a,b)` 里那个逗号在括号内，`split_top_level` 切不进去。
-/// 任何一层解不出就整条判不认识 —— 把六层里的第三层悄悄丢掉，屏上看不出原因。
+/// 背景图层列表：按顶层逗号切、每层各解一次；`url(a,b)` 的逗号被括号挡住；任一层失败整条不认。
 fn background_layer_list<T>(value: &str, parse: impl Fn(&str) -> Option<T>) -> Option<Vec<T>> {
     let parts = crate::css::selector::split_top_level(value, ',');
     if parts.is_empty() {
@@ -585,14 +583,10 @@ pub(super) fn parse_background_image_list(
     })
 }
 
-/// `linear-gradient([<angle> | to <side>], <color-stop>...)` 的受限子集。
-///
-/// 收**二到四个**色标：fork 的 `Background` 有四个槽，五标及以上整条判不认识，
-/// 不截断中间色。位置没写的端点补 0/1，中间色标按相邻位置均分后交给绘制期。
-///
-/// 角度收 `<number>deg`（含 0，负值按 CSS 角度取模）、方向关键字 `to top|right|bottom|left`
-/// 与两者组合；色标是 `parse_color` 认得的颜色，可跟一个百分比 `0%–100%`。其余
-/// （颜色空间前缀、transparent 之外的函数、`<length>` 色标）整条判不认识。
+/// `linear-gradient([angle|to side], <color-stop>...)`：二到四色标（fork 有四个槽），
+/// 五色标整条作废；没写位置的端点补 0/1、中间留空由绘制期均分。
+/// 角度收 `<number>deg` 与 `to top|right|bottom|left`，色标收 `parse_color` 认得的颜色
+/// 可跟 0–100% 位置；其余（颜色空间前缀、函数、长度色标）整条判不认识。
 pub(super) fn parse_linear_gradient(token: &str) -> Option<LinearGradient> {
     let inner = token
         .strip_prefix("linear-gradient(")
@@ -630,8 +624,12 @@ pub(super) fn parse_linear_gradient(token: &str) -> Option<LinearGradient> {
     }
     // 没写位置的端点补 0/1；中间色标留 None，绘制期按相邻位置均分（scene 层已有兜底）。
     let last = stops.len() - 1;
-    if stops[0].position.is_none() { stops[0].position = Some(0.0); }
-    if stops[last].position.is_none() { stops[last].position = Some(1.0); }
+    if stops[0].position.is_none() {
+        stops[0].position = Some(0.0);
+    }
+    if stops[last].position.is_none() {
+        stops[last].position = Some(1.0);
+    }
     Some(LinearGradient { angle_deg, stops })
 }
 
@@ -1067,7 +1065,9 @@ mod tests {
             .expect("对角关键字也接住");
         assert_eq!(g.angle_deg, Some(225.0));
         assert!(parse_linear_gradient("linear-gradient(to top top, red, blue)").is_none());
-        assert!(parse_linear_gradient("linear-gradient(red, blue, green, yellow, purple)").is_none());
+        assert!(
+            parse_linear_gradient("linear-gradient(red, blue, green, yellow, purple)").is_none()
+        );
         assert!(parse_linear_gradient("linear-gradient(red 120%, blue)").is_none());
         assert!(parse_linear_gradient("radial-gradient(red, blue)").is_none());
     }
