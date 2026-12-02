@@ -2830,7 +2830,10 @@ fn white_space_modes_are_distinct_and_inherited() {
         "pre-line 单独成档"
     );
     let spaces = author("<p>x</p>", "p { white-space: break-spaces }");
-    assert_eq!(style(&spaces, tag(&spaces, "p")).white_space, WhiteSpace::BreakSpaces);
+    assert_eq!(
+        style(&spaces, tag(&spaces, "p")).white_space,
+        WhiteSpace::BreakSpaces
+    );
     assert_eq!(page.styled.ignored, 0, "六档都收");
 }
 
@@ -3284,10 +3287,7 @@ fn border_radius_keeps_percent_and_rejects_bad_values() {
     );
     assert_eq!(page.styled.ignored, 2, "负值与椭圆写法各计一条");
     let longhand = author("<p>x</p>", "p { border-top-left-radius: 4px }");
-    assert_eq!(
-        longhand.styled.ignored, 0,
-        "单角长手落进角表，不再计不认识"
-    );
+    assert_eq!(longhand.styled.ignored, 0, "单角长手落进角表，不再计不认识");
 }
 
 /// 折成 px：百分比按**盒宽**，每角封顶 `min(宽, 高) / 2`。

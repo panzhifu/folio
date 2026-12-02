@@ -68,7 +68,11 @@ fn text_top_and_bottom_are_recorded_for_the_layout_to_resolve() {
 #[test]
 fn line_box_alignments_are_recorded_for_the_layout_to_resolve() {
     for (value, expected, cell) in [
-        ("top", InlineVAlign::Top, crate::css::computed::CellVAlign::Top),
+        (
+            "top",
+            InlineVAlign::Top,
+            crate::css::computed::CellVAlign::Top,
+        ),
         (
             "middle",
             InlineVAlign::Middle,
@@ -80,7 +84,10 @@ fn line_box_alignments_are_recorded_for_the_layout_to_resolve() {
             crate::css::computed::CellVAlign::Bottom,
         ),
     ] {
-        let page = author("<p><img></p>", &format!("img {{ vertical-align: {value} }}"));
+        let page = author(
+            "<p><img></p>",
+            &format!("img {{ vertical-align: {value} }}"),
+        );
         let style = style(&page, tag(&page, "img"));
         assert_eq!(style.inline_valign, expected, "{value} 要进排版层");
         assert_eq!(style.cell_valign, cell, "{value} 也管表格格");

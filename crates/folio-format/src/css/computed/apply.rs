@@ -7,7 +7,10 @@ mod enums;
 mod inherit;
 mod values;
 use border::apply_border;
-use enums::{apply_flex_wrap, apply_list_style_position, apply_white_space, apply_word_break};
+use enums::{
+    apply_flex_wrap, apply_grid_auto_flow, apply_list_style_position, apply_white_space,
+    apply_word_break,
+};
 pub(crate) use inherit::inherit_from;
 use values::*;
 pub(crate) use values::{apply_in_cascade_order, parse_inline_style};
@@ -121,8 +124,7 @@ pub(super) fn apply(
             // 写进样式表算「这条没接住」，进 ignored 计数。
             _ => false,
         },
-        // 三个前缀都写同一格：EPUB / WebKit 的书常写 `-epub-` 或 `-webkit-`，
-        // 认不出前缀的后果是**整本竖排书横着排**（日文那本样本就是 `-webkit-`）。
+        // 三个前缀同格：漏了会让整本竖排书横着排（`-webkit-` 那本样本）。
         "writing-mode" | "-epub-writing-mode" | "-webkit-writing-mode" => {
             match parse_writing_mode(value) {
                 Some(mode) => {
@@ -132,8 +134,7 @@ pub(super) fn apply(
                 None => false,
             }
         }
-        // `mixed` 是初值（横排字在竖排里不转、竖排标点按竖排摆），接受它等于没改任何东西；
-        // `upright` / `sideways` 要逐字形旋转，排版层还没有那条路，照实计不认识。
+        // `mixed` 是初值（不转）；`upright` / `sideways` 要逐字形旋转，还没那条路。
         "text-orientation" | "-epub-text-orientation" | "-webkit-text-orientation" => {
             value.eq_ignore_ascii_case("mixed")
         }
@@ -191,8 +192,7 @@ pub(super) fn apply(
             }
             _ => false,
         },
-        // `duokan-text-indent` 是多看转换器写在标准 `text-indent` 旁边的副本，
-        // 收它是为了让缺口量具不再把同一个数报成落差（与 `-webkit-hyphens` 同类）。
+        // `duokan-text-indent` 是多看转换器副本，收它免得缺口量具报落差。
         "text-indent" | "duokan-text-indent" => {
             set_edge(value, own, root_px, &mut style.text_indent)
         }
@@ -233,9 +233,8 @@ pub(super) fn apply(
                 _ => false,
             }
         }
-        // `vertical-align` 有两副面孔：关键字是**表格格**的贴边（这一格不继承），
-        // 长度 / 百分比 / `super` / `sub` 是行内盒相对基线的位移（`baseline_shift`）。
-        // 行内五档只记关键字，折 px 在 `layout::wrap`（见 `ComputedStyle::inline_valign`）。
+        // `vertical-align` 两副面孔：关键字是表格格贴边（不继承），长度/super/sub 是
+        // 行内盒基线位移；行内五档只记关键字，折 px 在 layout::wrap。
         "vertical-align" => match value.to_ascii_lowercase().as_str() {
             "top" => {
                 style.cell_valign = CellVAlign::Top;
@@ -1092,6 +1091,7 @@ pub(super) fn apply(
         // ---- grid 定位（轨道定义 + 子项显式线号）----
         "grid-template-columns" => apply_grid_tracks(style, value, own, root_px, false),
         "grid-template-rows" => apply_grid_tracks(style, value, own, root_px, true),
+        "grid-auto-flow" => apply_grid_auto_flow(style, value),
         "grid-column" => apply_grid_line(style, true, value),
         "grid-row" => apply_grid_line(style, false, value),
         "justify-self" => match value.to_ascii_lowercase().as_str() {

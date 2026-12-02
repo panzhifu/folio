@@ -32,6 +32,28 @@ pub enum FlexWrap {
     WrapReverse,
 }
 
+/// `grid-auto-flow`：自动放置的方向与是否回填洞。初值 `row`（行主序，游标不回溯）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum GridAutoFlow {
+    #[default]
+    Row,
+    Column,
+    RowDense,
+    ColumnDense,
+}
+
+impl GridAutoFlow {
+    /// 是否回填前面的洞；`dense` 档允许游标回溯。
+    pub fn dense(self) -> bool {
+        matches!(self, Self::RowDense | Self::ColumnDense)
+    }
+
+    /// 主轴是否为列；`column` 档先往下填再换列。
+    pub fn column_major(self) -> bool {
+        matches!(self, Self::Column | Self::ColumnDense)
+    }
+}
+
 /// `justify-self`：grid 子项在自身格子里的**行内轴**对齐。初值 `auto` 按 stretch 处理。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum JustifySelf {

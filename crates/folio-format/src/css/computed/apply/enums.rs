@@ -3,7 +3,32 @@
 //! 从 `css::computed::apply` 切出来只因为 apply.rs 贴着行数基线；这些属性
 //! 都是「一个关键字→一个枚举档」的短 match，放进这里不掺杂布局语义。
 
-use super::super::{ComputedStyle, FlexWrap, WhiteSpace, WordBreak};
+use super::super::{ComputedStyle, FlexWrap, GridAutoFlow, WhiteSpace, WordBreak};
+
+/// `grid-auto-flow`：行/列主序 × 是否 dense 回填洞。
+pub(super) fn apply_grid_auto_flow(style: &mut ComputedStyle, value: &str) -> bool {
+    let mut column = false;
+    let mut dense = false;
+    let mut direction_seen = false;
+    for word in value.split_whitespace() {
+        match word.to_ascii_lowercase().as_str() {
+            "row" if !direction_seen => direction_seen = true,
+            "column" if !direction_seen => {
+                column = true;
+                direction_seen = true;
+            }
+            "dense" if !dense => dense = true,
+            _ => return false,
+        }
+    }
+    style.grid_auto_flow = match (column, dense) {
+        (false, false) => GridAutoFlow::Row,
+        (true, false) => GridAutoFlow::Column,
+        (false, true) => GridAutoFlow::RowDense,
+        (true, true) => GridAutoFlow::ColumnDense,
+    };
+    true
+}
 
 /// `list-style-position`：可继承，默认 `outside`（标记挂行盒外侧）。
 pub(super) fn apply_list_style_position(style: &mut ComputedStyle, value: &str) -> bool {

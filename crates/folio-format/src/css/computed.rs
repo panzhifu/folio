@@ -26,7 +26,9 @@ pub use types2::{
     RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextCombine, TextRendering, TextShadow,
     TextStroke, TextTransform, WhiteSpace, WordBreak,
 };
-pub use types3::{AlignContent, AlignItems, FlexDirection, FlexWrap, JustifyContent, JustifySelf};
+pub use types3::{
+    AlignContent, AlignItems, FlexDirection, FlexWrap, GridAutoFlow, JustifyContent, JustifySelf,
+};
 
 use crate::dom::NodeId;
 use std::sync::Arc;
@@ -696,38 +698,34 @@ pub struct ComputedStyle {
     pub svg_stroke_width: f32,
     pub svg_stroke_linecap: SvgLineCap,
     pub svg_stroke_linejoin: SvgLineJoin,
-    /// `text-transform`：可继承。只在**字节长度不变**时真的换字符 —— 锚点是源文本字节
-    /// 偏移，改长度会让选区/进度漂（见 `wrap::transform_text`）。
+    /// `text-transform`：可继承。只在字节长度不变时换字 —— 锚点是字节偏移。
     pub text_transform: TextTransform,
     /// 竖排数字并格（可继承）；横排里不生效。
     pub text_combine: TextCombine,
-    /// `text-size-adjust` / `-webkit-text-size-adjust`：阅读器字号提示（100% = 不缩放）。
+    /// `text-size-adjust`：阅读器字号提示（100% = 不缩放）。
     pub text_size_adjust: Option<f32>,
-    /// `grid-template-columns` / `grid-template-rows` 轨道定义（均不继承），与 `quotes` 同放。
+    /// `grid-template-columns` / `grid-template-rows` 轨道（不继承）。
     pub grid_template_columns: Arc<[GridTrack]>,
     pub grid_template_rows: Arc<[GridTrack]>,
+    /// `grid-auto-flow`：自动放置方向（行/列主序）与是否回填洞。
+    pub grid_auto_flow: GridAutoFlow,
     pub quotes: Option<[QuotePair; 2]>,
     /// `background-clip`：底色与背景图裁到哪个盒。不继承。初值 `border-box`。
     pub background_clip: BackgroundClip,
-    /// `background-origin`：背景图（cover / 百分比定位）的定位基准盒。不继承。
-    /// 初值 `padding-box`（CSS 同），显式给而不靠派生 —— 派生的 `Default` 是 clip 的初值。
+    /// `background-origin`：背景图定位基准盒，不继承；初值 `padding-box`（显式给）。
     pub background_origin: BackgroundClip,
-    /// `grid-column` / `grid-row` 的显式定位：起点（1-based，`None` = 自动）与跨格数。
-    /// 不继承 —— 子项各自定位。
+    /// `grid-column` / `grid-row` 显式定位：起点（1-based，`None` = 自动）与跨格数，不继承。
     pub grid_column_start: Option<u16>,
     pub grid_column_span: u16,
     pub grid_row_start: Option<u16>,
     pub grid_row_span: u16,
     /// `justify-self`：grid 子项在格子里的行内轴对齐。不继承。
     pub justify_self: JustifySelf,
-    /// `list-style-type`。只有 `display: list-item`（UA 给 `<li>`）的块会读它。
-    /// CSS 2.1 可继承：`<ol>` 的十进制靠 `ol { list-style-type: decimal }` 落到每个 `<li>`，
-    /// `inherit_from` 必须带它，否则 `<ol><li>` 全线画成圆点。
+    /// `list-style-type`，只有 list-item 块读它；可继承（`inherit_from` 必须带）。
     pub list_style_type: ListStyle,
     /// `list-style-position: inside`：标记占行盒内容起点一格（默认 outside 挂外侧）。
     pub list_style_position_inside: bool,
-    /// `float`。非 `None` 时离开常规流：排版层算宽、摆侧边并记进当前 BFC 的浮动表。
-    /// 行内那一条只认段首那一档，判据与没接的半截写在 [`Float`]。
+    /// `float`。非 `None` 时离开常规流，排版层算宽摆侧边；行内只认段首一档（见 [`Float`]）。
     pub float: Float,
     /// `clear`。不继承（CSS 规定），只在**这一块**的顶边上生效。
     pub clear: Clear,
@@ -999,6 +997,7 @@ impl Default for ComputedStyle {
             text_size_adjust: None,
             grid_template_columns: Arc::from(Vec::new()),
             grid_template_rows: Arc::from(Vec::new()),
+            grid_auto_flow: GridAutoFlow::default(),
             background_clip: BackgroundClip::BorderBox,
             background_origin: BackgroundClip::PaddingBox,
             grid_column_start: None,
@@ -1232,6 +1231,7 @@ impl std::hash::Hash for ComputedStyle {
         (
             self.grid_template_columns.len(),
             self.grid_template_rows.len(),
+            self.grid_auto_flow as u8,
         )
             .hash(h); // grid 轨道长度
         (self.background_clip as u8).hash(h);

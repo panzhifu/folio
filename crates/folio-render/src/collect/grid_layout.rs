@@ -80,7 +80,8 @@ impl<'a> Ctx<'a> {
                 }
             })
             .collect();
-        let (cells, placed_rows) = crate::grid::place(columns, &spec);
+        let (cells, placed_rows) =
+            crate::grid::place(columns, &spec, style.grid_auto_flow, row_tracks.len());
         let rows = placed_rows.max(row_tracks.len());
         // `auto` 轨道取该列所有子项的最大内容宽；`widths` 之后再统一求解。
         let mut auto_widths = vec![0.0f32; columns];

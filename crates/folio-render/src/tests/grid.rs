@@ -217,3 +217,18 @@ fn nested_grid_places_grandchildren_in_its_own_tracks() {
         "两个内层子项都在第一行（第一行两列）：{boxes:?}"
     );
 }
+
+/// `grid-auto-flow: column` 先沿列往下填，填满两行再换下一列。
+#[test]
+fn grid_auto_flow_column_fills_down_first() {
+    let (_, layout) = typeset(
+        "<div style=\"display:grid;grid-template-columns:40px 40px;grid-template-rows:20px 20px;grid-auto-flow:column\"><span>一</span><span>二</span><span>三</span><span>四</span></div>",
+        "div { font-size: 20px; margin: 0 } span { display: block }",
+        200.0,
+    );
+    let cells: Vec<(f32, f32)> = layout.lines.iter().map(|l| (l.x, l.y)).collect();
+    assert_eq!(cells.len(), 4);
+    assert_eq!(cells[0].1, 0.0);
+    assert!(cells[1].1 > cells[0].1, "第二个填到第一列下一行");
+    assert_eq!(cells[2].0, cells[0].0 + 40.0, "满了才换第二列");
+}

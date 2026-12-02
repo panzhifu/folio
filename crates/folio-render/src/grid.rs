@@ -83,7 +83,14 @@ pub(super) struct Item {
 ///
 /// 行/列都写的按线号直接落；只写一边的扫另一边的空位；都没写的按行主序稀疏填充
 /// （游标只前进、不回溯）。跨行/跨列占住的格子会被后续项跳过。
-pub(super) fn place(columns: usize, items: &[Item]) -> (Vec<(usize, usize)>, usize) {
+use folio_format::css::computed::GridAutoFlow;
+
+pub(super) fn place(
+    columns: usize,
+    items: &[Item],
+    flow: GridAutoFlow,
+    row_cap: usize,
+) -> (Vec<(usize, usize)>, usize) {
     let columns = columns.max(1);
     let mut occupied = std::collections::BTreeSet::new();
     let mut cursor_row = 0usize;
@@ -113,26 +120,76 @@ pub(super) fn place(columns: usize, items: &[Item]) -> (Vec<(usize, usize)>, usi
                 (row, column)
             }
             (None, None) => {
-                loop {
-                    if cursor_column + column_span > columns {
-                        cursor_row += 1;
-                        cursor_column = 0;
+                if flow.dense() {
+                    // dense：从 (0,0) 起逐格找第一个空位，允许回填前面显式项留下的洞。
+                    let mut cell = (0usize, 0usize);
+                    loop {
+                        if free(&occupied, columns, cell.0, cell.1, row_span, column_span) {
+                            break;
+                        }
+                        if flow.column_major() {
+                            cell.0 += 1;
+                            if cell.0 >= 4096 {
+                                cell.0 = 0;
+                                cell.1 += 1;
+                            }
+                        } else {
+                            cell.1 += 1;
+                            if cell.1 + column_span > columns {
+                                cell.1 = 0;
+                                cell.0 += 1;
+                            }
+                        }
                     }
-                    if free(
-                        &occupied,
-                        columns,
-                        cursor_row,
-                        cursor_column,
-                        row_span,
-                        column_span,
-                    ) {
-                        break;
+                    cell
+                } else {
+                    // 列主序：先沿同一列往下填，填满 row_cap 行再换下一列；
+                    // row_cap 为 0（没写 grid-template-rows）时退化成每项独占一行。
+                    if flow.column_major() {
+                        let cap = row_cap.max(1);
+                        loop {
+                            if cursor_row + row_span > cap {
+                                cursor_column += 1;
+                                cursor_row = 0;
+                            }
+                            if free(
+                                &occupied,
+                                columns,
+                                cursor_row,
+                                cursor_column,
+                                row_span,
+                                column_span,
+                            ) {
+                                break;
+                            }
+                            cursor_row += 1;
+                        }
+                        let cell = (cursor_row, cursor_column);
+                        cursor_row += row_span;
+                        cell
+                    } else {
+                        loop {
+                            if cursor_column + column_span > columns {
+                                cursor_row += 1;
+                                cursor_column = 0;
+                            }
+                            if free(
+                                &occupied,
+                                columns,
+                                cursor_row,
+                                cursor_column,
+                                row_span,
+                                column_span,
+                            ) {
+                                break;
+                            }
+                            cursor_column += 1;
+                        }
+                        let cell = (cursor_row, cursor_column);
+                        cursor_column += column_span;
+                        cell
                     }
-                    cursor_column += 1;
                 }
-                let cell = (cursor_row, cursor_column);
-                cursor_column += column_span;
-                cell
             }
         };
         for dr in 0..row_span {
