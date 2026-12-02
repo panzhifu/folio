@@ -145,6 +145,7 @@ fn layout_inner(
         style_hash: hashes.as_deref(),
         floats: Vec::new(),
         absolute: Vec::new(),
+        collapse_top_in: None,
         stack_seq: 0,
         caption_last: None,
     };

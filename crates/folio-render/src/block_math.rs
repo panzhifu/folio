@@ -3,7 +3,46 @@
 //! 从 `geometry.rs` 切出来只因为那个文件贴着行数上限；口径的现场注释在各自的
 //! 文档上，实排与只量高两条路都问这一份，抄两遍迟早漂。
 
-use folio_format::css::computed::Length;
+use folio_format::css::computed::{ComputedStyle, Display, Float, Length, Overflow, Positioning};
+
+/// 首子 top 折叠：给出本次要占的间距与游标增量。`applied` 是父块 children() 已在
+/// 上一层付过的折叠后间距；父子两个 top 取较大值（负数也按 [`collapse_margins`]），
+/// 游标只补差额。两趟都问这一份，不会各算各的。
+pub(crate) fn collapse_step(applied: Option<f32>, mt: f32, prev_bottom: f32) -> (f32, f32) {
+    match applied {
+        Some(a) => {
+            let gap = collapse_margins(a, mt);
+            (gap, gap - a)
+        }
+        None => {
+            let gap = collapse_margins(mt, prev_bottom);
+            (gap, gap)
+        }
+    }
+}
+
+/// 父块能否把已付的 top 间距传给首子继续折叠：无上边框/上内边距、不脱流、不建立 BFC。
+pub(crate) fn allows_parent_collapse(
+    style: &ComputedStyle,
+    border_top: f32,
+    padding_top: f32,
+) -> bool {
+    border_top == 0.0
+        && padding_top == 0.0
+        && matches!(style.position, Positioning::Static | Positioning::Relative)
+        && style.float == Float::None
+        && !matches!(
+            style.display,
+            Display::Table
+                | Display::TableCell
+                | Display::Flex
+                | Display::InlineFlex
+                | Display::Grid
+                | Display::InlineGrid
+        )
+        && matches!(style.overflow_x, Overflow::Visible)
+        && matches!(style.overflow_y, Overflow::Visible)
+}
 
 /// 作者写了尺寸就用它，没写给 `None`。`height` 那一族认 px 与**有基准的**百分比：
 /// 百分比折自包含块的**高**，而流式排版里父块的高常由内容算出来 —— CSS 在同一条

@@ -65,7 +65,7 @@
     "crates/folio-net/src/lansync.rs": 1268,
     "crates/folio-net/src/transfer/lan.rs": 968,
     "crates/folio-net/src/update.rs": 1008,
-    "crates/folio-render/src/collect.rs": 2230,
+    "crates/folio-render/src/collect.rs": 2196,
     "crates/folio-render/src/tests.rs": 5467,
     "crates/folio-render/src/wrap.rs": 1316,
     "crates/folio-store/src/books.rs": 1146,

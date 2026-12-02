@@ -4,8 +4,9 @@
 //! `Ctx` 的方法，`Slot` / `wrap_paragraph` / 浮动表这些私有项按模块内可见直接取用。
 //! 纯数（栏数解算与贪心配平）在 `layout::columns`，这一份只做「量、摆、收口」。
 
+use super::super::block_math::collapse_margins;
 use super::super::columns;
-use super::{Ctx, Display, NodeId, PlacedFloat, Positioning, Slot, attr_count, collapse_margins};
+use super::{Ctx, Display, NodeId, PlacedFloat, Positioning, Slot, attr_count};
 use crate::geometry::ColumnRule;
 use crate::wrap::Insets;
 use folio_format::css::computed::{ColumnFill, ColumnSpan, ComputedStyle};

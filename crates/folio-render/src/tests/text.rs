@@ -346,3 +346,43 @@ fn inside_marker_starts_at_the_line_content_edge() {
         .expect("首行应有标记");
     assert_eq!(marker.offset, 0.0, "inside 标记从内容起点起排");
 }
+
+/// 父子 top margin 折叠：父 10 + 子 20 只留 20（不是 30）。
+#[test]
+fn parent_and_first_child_top_margins_collapse() {
+    let (_, layout) = typeset(
+        "<div class=p><p>甲</p></div>",
+        ".p { margin-top: 10px } p { margin-top: 20px; font-size: 16px }",
+        200.0,
+    );
+    let p = layout
+        .blocks
+        .iter()
+        .find(|b| !b.text.is_empty())
+        .expect("段落块");
+    assert_eq!(p.y, 20.0, "max(10,20)=20，而不是相加的 30：{}", p.y);
+}
+
+/// 正 margin 与负 margin 折叠：max(10,-5)+min(10,-5) = 5。
+#[test]
+fn parent_and_child_top_margins_collapse_with_negative() {
+    let (_, layout) = typeset(
+        "<div class=p><p>甲</p></div>",
+        ".p { margin-top: 10px } p { margin-top: -5px; font-size: 16px }",
+        200.0,
+    );
+    let p = layout.blocks.iter().find(|b| !b.text.is_empty()).unwrap();
+    assert_eq!(p.y, 5.0, "max(10,-5)+min(10,-5)=5：{}", p.y);
+}
+
+/// 父块有上内边距时不折叠：10(padding) + 20(child margin) = 30。
+#[test]
+fn parent_padding_top_disables_first_child_collapse() {
+    let (_, layout) = typeset(
+        "<div class=p><p>甲</p></div>",
+        ".p { margin-top: 10px; padding-top: 4px } p { margin-top: 20px; font-size: 16px }",
+        200.0,
+    );
+    let p = layout.blocks.iter().find(|b| !b.text.is_empty()).unwrap();
+    assert_eq!(p.y, 34.0, "pad4 隔断折叠：10+4+20=34：{}", p.y);
+}

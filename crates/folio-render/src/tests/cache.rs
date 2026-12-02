@@ -462,3 +462,31 @@ fn block_cache_evicts_over_capacity() {
     );
     assert_eq!(cache.len(), 2, "三个块该挤到只剩容量上限的两个");
 }
+
+/// 同一节点在同一缓存里先作首子再作普通块：折叠入参不同必须分键，且都要与实排一致。
+#[test]
+fn first_child_collapse_gap_is_part_of_the_block_key() {
+    let html = "<div class=a><p>甲</p></div><div class=b><p>乙</p></div>";
+    let dom = Dom::parse(html.as_bytes());
+    let body = body_of(&dom);
+    let rules = RuleSet::parse(
+        ".a{margin-top:10px} .b{margin-top:70px} p{margin-top:20px}",
+        Origin::Author,
+    );
+    let styles = cascade(&dom, &rules, &ComputedStyle::default(), "");
+    let opts = LayoutOptions {
+        width: 200.0,
+        light: false,
+        allow_vertical: false,
+        page_height: None,
+        screen_width: None,
+        screen_height: None,
+    };
+    let key = key_for(html, 200.0);
+    let fresh = layout(&dom, &styles, body, opts, &Mono, &NoImages);
+    let mut cache = BlockCache::new();
+    let got = layout_with_blocks(
+        &mut cache, &key, &dom, &styles, body, opts, &Mono, &NoImages,
+    );
+    assert_same_lines(&got, &fresh);
+}

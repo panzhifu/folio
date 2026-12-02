@@ -1,6 +1,7 @@
 //! 收集与摆放：行内子树展平成段文本 + piece 表；块级顺序、兄弟外边距、缩进与对齐。
 //! 从 `layout` 切出来只为一个文件能一次读完；条目 `pub(super)` 只对 `layout` 内部开放。
 
+mod absolutes;
 mod atoms;
 mod columns_layout;
 mod combine;
@@ -16,7 +17,7 @@ use std::sync::LazyLock;
 use unicode_linebreak::linebreaks;
 
 use super::audio_row;
-use super::block_math::{collapse_margins, definite};
+use super::block_math::{allows_parent_collapse, collapse_step, definite};
 use super::cache::{BlockCache, BlockKey, CachedBlock};
 use super::font::{RunStyle, StyleArena, StyleRef};
 use super::geometry::{
@@ -104,6 +105,9 @@ pub(super) struct Ctx<'a> {
     /// 它们在 `children` 里被跳过、
     /// 只收在这里，等整章的 `height` 定下来再摆 —— `top` / `bottom` 的百分比基准是包含块高。
     pub(super) absolute: Vec<(NodeId, f32)>,
+    /// 首子 top margin 折叠：父块 children() 已经为即将排的这一块付过的折叠后上边距。
+    /// `block()` 入口 `.take()` 消费，递归传进子块的 children()；None = 不可折叠。
+    pub(super) collapse_top_in: Option<f32>,
     /// 下一叠图的序号。按**起叠的先后**现编，所以它属于这一份排版结果：换一次字号重排，
     /// 序号从头再来 —— 界面那份「现在看第几张」必须在换排版时清掉（见 `StackMark`）。
     pub(super) stack_seq: u32,
@@ -475,12 +479,16 @@ impl<'a> Ctx<'a> {
         width: f32,
         container_h: Option<f32>,
     ) -> f32 {
+        let collapse_top = self.collapse_top_in.take();
         if self.light {
+            self.collapse_top_in = collapse_top;
             return self.children_light(container, x, y, width, container_h);
         }
         let container_style = self.style_of(container);
         let mut cursor = y;
         let mut prev_bottom = 0f32;
+        // 折叠链只对第一个流内块生效：前面已有兄弟/行内内容/audio 时不再折叠。
+        let mut first_in_flow = true;
         let mut pending: Vec<NodeId> = Vec::new();
         let mut kids: Vec<NodeId> = self.children_of(container).to_vec();
         // 这一趟要把哪个孩子挪到队尾（图注摆到这一叠下面，见 [`Self::caption_last`]）。
@@ -523,6 +531,9 @@ impl<'a> Ctx<'a> {
             // 容器，所以它的缩进基准同样是 `width`。
             if !pending.is_empty() {
                 let pieces = std::mem::take(&mut pending);
+                // 行内内容先冲成匿名块：它不付块外边距，因而真正首子折叠链在这里断开。
+                // 上层已付的 `collapse_top` 仍在 cursor 里（父盒起点），不重复加。
+                first_in_flow = false;
                 let line_px = (container_style.font_size * container_style.line_height).max(1.0);
                 let bands = self.float_bands(x, cursor, width, line_px);
                 cursor += self.wrap_paragraph(
@@ -553,10 +564,10 @@ impl<'a> Ctx<'a> {
             } else {
                 mt
             };
-            // 兄弟之间折叠取较大值而不是相加：这是段间距不显松的唯一原因。负数那
-            // 三档（一正一负求和、两负取较负）见 [`collapse_margins`]，`0` 是
-            // 它的恒等元，所以「前面没有兄弟」这一档不必再单独判。
-            cursor += collapse_margins(mt, prev_bottom);
+            let (gap, delta) = collapse_step(collapse_top, mt, prev_bottom);
+            let first_gap = first_in_flow;
+            cursor += delta;
+            first_in_flow = false;
             // `clear` 把这一块整块推到那一侧浮动盒的下缘之下。净空算的是**边框**的位置，
             // 所以推完之后前面那段折叠的右边距不再起作用。
             if let Some(clear_to) = self.clear_bottom(style.clear) {
@@ -603,7 +614,15 @@ impl<'a> Ctx<'a> {
                     } else if caption.is_some() {
                         // 换过顺序的这一块**不进缓存**：`BlockKey` 里没有「这一趟换了孩子
                         // 顺序」这一格，命中一份按原顺序排好的结果就等于没换。
-                        self.block_uncached(kids[member], x + mml, cursor, mw, width, container_h)
+                        self.block_uncached(
+                            kids[member],
+                            x + mml,
+                            cursor,
+                            mw,
+                            width,
+                            container_h,
+                            None,
+                        )
                     } else {
                         self.block(kids[member], x + mml, cursor, mw, width, container_h)
                     };
@@ -625,6 +644,9 @@ impl<'a> Ctx<'a> {
             }
             let lines_start = self.lines.len();
             let placed_y = cursor;
+            // 只把「已付折叠间距」交给真正的首子块；audio / 浮动 / 叠图等中途
+            // continue 的路径不会误把它带进下一个块。
+            self.collapse_top_in = if first_gap { Some(gap) } else { None };
             let block_h = if style.display == Display::Table {
                 self.table(child, x + ml, cursor, box_width, width, container_h)
             } else {
@@ -970,8 +992,13 @@ impl<'a> Ctx<'a> {
         width: f32,
         container_h: Option<f32>,
     ) -> f32 {
+        let collapse_top = self.collapse_top_in.take();
         let mut cursor = y;
         let mut prev_bottom = 0f32;
+        // 与全量趟同一条折叠链：只对第一个流内块生效。
+        let mut first_in_flow = collapse_top.is_some();
+        let mut gap_for_child = 0.0f32;
+        let mut was_first = false;
 
         for &child in self.children_of(container) {
             let style = self.style_of(child);
@@ -991,7 +1018,11 @@ impl<'a> Ctx<'a> {
             let mt = style.margin_top.resolve(width);
             let mb = style.margin_bottom.resolve(width);
             if !inline_child {
-                cursor += collapse_margins(mt, prev_bottom);
+                let (gap, delta) = collapse_step(collapse_top, mt, prev_bottom);
+                gap_for_child = gap;
+                was_first = first_in_flow;
+                cursor += delta;
+                first_in_flow = false;
                 if let Some(clear_to) = self.clear_bottom(style.clear) {
                     cursor = cursor.max(clear_to);
                 }
@@ -1005,6 +1036,7 @@ impl<'a> Ctx<'a> {
             if inline_child {
                 // 匿名行内容不付外边距（见上）；付过的地方也不带进下一个块
                 //（全量趟冲完匿名块同样把 `prev_bottom` 清零）。
+                first_in_flow = false;
                 cursor += self.block_light(child, width, width, container_h);
                 prev_bottom = 0.0;
                 continue;
@@ -1048,6 +1080,8 @@ impl<'a> Ctx<'a> {
                 prev_bottom = mb;
                 continue;
             }
+            // 首子折叠的「已付间距」只传给真正的第一个流内块。
+            self.collapse_top_in = if was_first { Some(gap_for_child) } else { None };
             let height = self.block_light(child, box_width, width, container_h);
 
             // 记录块（无行盒）。`x` 与宽都取求解后的那两个数 —— 与 `children` 那条路
@@ -1092,89 +1126,6 @@ impl<'a> Ctx<'a> {
     /// 摆绝对定位的盒：脱流，按 `left` / `right` / `top` / `bottom` 相对**这一章的盒**摆。
     ///
     /// 必须在整章的高定下来之后调用（`top` / `bottom` 的百分比基准是包含块高）。
-    /// 这些盒**不撑开**这一章的高 —— 与 CSS 一致（绝对定位不参与祖先的高度计算），
-    /// 也让分页不会被封面那一块装饰改写。
-    ///
-    /// 落点：`left` / `top` 定位的是**外边距盒**的外缘，所以 `margin` 加在偏移上 ——
-    /// 封面那套 `left:50%; margin-left:-9.5em; width:19em` 的居中写法靠的正是它。
-    /// 没写 `width` 时铺满包含块（没有 shrink-to-fit，见模块文档）。
-    ///
-    /// 返回摆出来的所有盒的下缘（章内坐标）：它们不进祖先的高度，但进**滚动溢出**，
-    /// 调用方据此把章高补到能装下它们（见 `layout_inner` 的调用点）。
-    pub(super) fn place_absolutes(&mut self, cb_w: f32, page: Option<f32>, content_h: f32) -> f32 {
-        let cb_h = page.unwrap_or(content_h);
-        let mut placed_bottom = 0.0f32;
-        // 嵌套的绝对定位盒会在这趟里被收进来，所以循环到收干净；上限防病态文档。
-        let mut rounds = 0;
-        while !self.absolute.is_empty() && rounds < 64 {
-            rounds += 1;
-            let nodes = std::mem::take(&mut self.absolute);
-            for (node, static_y) in nodes {
-                let style = self.style_of(node);
-                let ml = style.margin_left.resolve(cb_w);
-                let mr = style.margin_right.resolve(cb_w);
-                let mt = style.margin_top.resolve(cb_w);
-                let mb = style.margin_bottom.resolve(cb_w);
-                let left = style.left.map(|l| l.resolve(cb_w));
-                let right = style.right.map(|l| l.resolve(cb_w));
-                let top = style.top.map(|l| l.resolve(cb_h));
-                let bottom = style.bottom.map(|l| l.resolve(cb_h));
-                let width = style
-                    .width
-                    .map(|l| l.resolve(cb_w))
-                    .or_else(|| match (left, right) {
-                        (Some(l), Some(r)) => Some((cb_w - l - r).max(1.0)),
-                        _ => None,
-                    })
-                    .unwrap_or(cb_w);
-                let x = match (left, right) {
-                    (Some(l), _) => l + ml,
-                    (None, Some(r)) => cb_w - r - mr - width,
-                    _ => ml,
-                };
-                // 只写了 `bottom` 时还不知道盒有多高，先按 0 排、量出来再挪。
-                let y0 = top.map_or(0.0, |t| t + mt);
-                let blocks_start = self.blocks.len();
-                let lines_start = self.lines.len();
-                let height = self.block(node, x, y0, width, cb_w, None);
-                let y = match (top, bottom) {
-                    (Some(t), _) => t + mt,
-                    (None, Some(b)) => {
-                        let target = (cb_h - b - mb - height).max(0.0);
-                        // 有页盒时，**底锚定**的盒不许上移进正文：页脚（出版社 / `.dibu`）
-                        // 在正文比一页还高的时候按页底摆会压住末行（《未来简史》真机），
-                        // 夹到它不脱流时的起点 + 上外边距，最多落在正文之后。
-                        // 没有页盒（滚动档旧口径 / 竖排）保持原样。
-                        if page.is_some() {
-                            target.max(static_y + mt)
-                        } else {
-                            target
-                        }
-                    }
-                    _ => mt,
-                };
-                let dy = y - y0;
-                if dy != 0.0 {
-                    for line in &mut self.lines[lines_start..] {
-                        line.y += dy;
-                    }
-                    // 盒子自己也挪（这里与表格格子不同：格子的盒子拉满行高，绝对定位的盒子
-                    // 高度就是内容高）。
-                    for block in &mut self.blocks[blocks_start..] {
-                        block.y += dy;
-                    }
-                }
-                for block in &self.blocks[blocks_start..] {
-                    placed_bottom = placed_bottom.max(block.y + block.height);
-                }
-                for line in &self.lines[lines_start..] {
-                    placed_bottom = placed_bottom.max(line.y + line.height);
-                }
-            }
-        }
-        placed_bottom
-    }
-
     /// 一格的两条固有宽（都含这一格左右边框与内边距）：`max` 是一整行不折的宽，
     /// 走行内路径吗：文本节点、`<br>`、`display: inline` 都是。
     pub(super) fn is_inline_flow(&self, node: NodeId, style: &ComputedStyle) -> bool {
@@ -1226,9 +1177,12 @@ impl<'a> Ctx<'a> {
         basis: f32,
         cb_h: Option<f32>,
     ) -> f32 {
+        // 父块 children() 在调用前把「已为这一块付过的折叠后上边距」放进 Ctx；
+        // 入口取走（早退路径也不会漏），一路传给键与实排。
+        let collapse_top = self.collapse_top_in.take();
         let lines_start = self.lines.len();
         let blocks_start = self.blocks.len();
-        let height = self.place_block(node, x, y, width, basis, cb_h);
+        let height = self.place_block(node, x, y, width, basis, cb_h, collapse_top);
         self.shift_relative(node, blocks_start, lines_start, basis, cb_h);
         height
     }
@@ -1242,9 +1196,10 @@ impl<'a> Ctx<'a> {
         width: f32,
         basis: f32,
         cb_h: Option<f32>,
+        collapse_top: Option<f32>,
     ) -> f32 {
-        let Some(key) = self.block_key(node, width, basis, cb_h, x, y) else {
-            return self.block_uncached(node, x, y, width, basis, cb_h);
+        let Some(key) = self.block_key(node, width, basis, cb_h, x, y, collapse_top) else {
+            return self.block_uncached(node, x, y, width, basis, cb_h, collapse_top);
         };
         if let Some(height) = self.reuse_block(key, x, y) {
             return height;
@@ -1252,7 +1207,7 @@ impl<'a> Ctx<'a> {
         let lines_start = self.lines.len();
         let blocks_start = self.blocks.len();
         let floats_start = self.floats.len();
-        let height = self.block_uncached(node, x, y, width, basis, cb_h);
+        let height = self.block_uncached(node, x, y, width, basis, cb_h, collapse_top);
         self.stash_block(key, lines_start, blocks_start, floats_start, x, y, height);
         height
     }
@@ -1327,6 +1282,7 @@ impl<'a> Ctx<'a> {
         cb_h: Option<f32>,
         x: f32,
         y: f32,
+        collapse_top: Option<f32>,
     ) -> Option<BlockKey> {
         self.cache.as_ref()?;
         let style_hash = self.style_hash?.get(node as usize).copied().unwrap_or(0);
@@ -1335,10 +1291,9 @@ impl<'a> Ctx<'a> {
             style_hash,
             width: width.to_bits(),
             basis: basis.to_bits(),
-            // `None` 与 `Some(0.0)` 不是同一个数（`.container{height:0}` 真会写出 0），
-            // 所以这一格存的是 `Option` 的位，不是直接 `to_bits`。
             cb_h: cb_h.map(|h| h.to_bits()),
             floats: self.float_key(x, y),
+            first_child_top: collapse_top.map(|gap| gap.to_bits()),
         })
     }
 
@@ -1444,6 +1399,7 @@ impl<'a> Ctx<'a> {
         width: f32,
         basis: f32,
         cb_h: Option<f32>,
+        collapse_top: Option<f32>,
     ) -> f32 {
         let style = self.style_of(node);
         // 盒模型从外到内一次算清：边框与内边距一起从可用宽里扣掉，正文与折行都在内容盒里
@@ -1535,6 +1491,11 @@ impl<'a> Ctx<'a> {
         }
         let index = self.push_block(node, x, y, width, String::new(), true);
         let line_px = (style.font_size * style.line_height).max(1.0);
+        self.collapse_top_in = if allows_parent_collapse(style, bt, pt) {
+            collapse_top
+        } else {
+            None
+        };
         let inner = if self.has_block_children(node) {
             self.children(node, x + pl, y + pt, content_width, child_h)
         } else {
@@ -1722,6 +1683,11 @@ impl<'a> Ctx<'a> {
         if let Some(plan) = super::columns::plan_for(style, content_width) {
             return self.columns_flow(node, 0.0, 0.0, width, basis, cb_h, plan);
         }
+        self.collapse_top_in = if allows_parent_collapse(style, bt, pt) {
+            self.collapse_top_in.take()
+        } else {
+            None
+        };
         // 与 `block_uncached` 同一个基准：这一趟量高，那一趟实排，两边不许各拿一个数。
         let child_h = Self::child_height_basis(style, cb_h, pt + pb);
         let inner = if self.has_block_children(node) {
