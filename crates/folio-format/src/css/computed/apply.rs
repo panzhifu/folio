@@ -318,12 +318,12 @@ pub(super) fn apply(
                     style.ruby_align = RubyAlign::Center;
                     true
                 }
-                "end" => {
-                    style.ruby_align = RubyAlign::End;
-                    true
+                "end" => { style.ruby_align = RubyAlign::End; true }
+                "justify" | "space-between" => {
+                    style.ruby_align = RubyAlign::SpaceBetween; true
                 }
-                // `justify` / `distribute` / `space-between` / `space-around` 改的是注音自己
-                // 逐字之间的字距，判不认识（理由写在 [`RubyAlign`] 的文档上）。
+                "space-around" => { style.ruby_align = RubyAlign::SpaceAround; true }
+                "distribute" => { style.ruby_align = RubyAlign::Distribute; true }
                 _ => false,
             }
         }

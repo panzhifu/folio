@@ -54,10 +54,8 @@ pub(super) fn style(page: &Page, id: NodeId) -> &ComputedStyle {
     page.styled.get(id).expect("样式表应覆盖每个节点")
 }
 
-/// 断言按 px 读那条边距/缩进。折出 `Percent` 直接判失败：层叠期不该折百分比
-/// （那是排版期拿包含块宽之后的事），出现它说明取值层走错了路。
-/// 要验百分比就用 `Length::Percent(..)` 直接对；`Auto` 同理。
-/// `Ch` 留到排版期按字体度量解析，层叠期也判失败。
+/// 断言按 px 读那条边距/缩进。折出 `Percent`/`Ch` 直接判失败：层叠期不该折它们
+/// （百分比按包含块宽、`ch` 按字体度量，都是排版期的事）；要验用 `Length::*` 直接对。
 pub(super) fn px(l: Length) -> f32 {
     match l {
         Length::Px(v) => v,
@@ -3700,6 +3698,10 @@ fn ruby_align_and_position_accept_only_the_values_the_layout_reads() {
         ("ruby-align", "start"),
         ("ruby-align", "center"),
         ("ruby-align", "end"),
+        ("ruby-align", "justify"),
+        ("ruby-align", "space-between"),
+        ("ruby-align", "space-around"),
+        ("ruby-align", "distribute"),
         ("-epub-ruby-align", "center"),
         ("ruby-position", "over"),
         ("ruby-position", "under"),
@@ -3712,12 +3714,10 @@ fn ruby_align_and_position_accept_only_the_values_the_layout_reads() {
             "`{property}: {value}` 该是接住的"
         );
     }
-    // `justify` / `distribute` 那一族要的是注音自己逐字摊开，`inter-character` 要的是
-    // 沿字轴错开半格 —— 两样排版层都没有对应物，不许半接不接。
+    // `inter-character` 要的是沿字轴错开半格，`left` 不是合法档 —— 两样排版层都没有
+    // 对应物，不许半接不接。
     for (property, value) in [
-        ("ruby-align", "justify"),
-        ("ruby-align", "distribute"),
-        ("ruby-align", "space-between"),
+        ("ruby-align", "space-evenly"),
         ("ruby-position", "inter-character"),
         ("ruby-position", "left"),
     ] {
@@ -3749,13 +3749,13 @@ fn ruby_alignment_inherits_and_the_prefixed_aliases_fold_into_it() {
     );
     assert_eq!(rt.ruby_position, RubyPosition::Under);
 
-    let bad = author("<ruby>愚</ruby>", "ruby { ruby-align: justify }");
+    let bad = author("<ruby>愚</ruby>", "ruby { ruby-align: space-evenly }");
     assert_eq!(
         style(&bad, tag(&bad, "ruby")).ruby_align,
         RubyAlign::Auto,
         "作废的声明不改已有值"
     );
-    assert_eq!(bad.styled.ignored, 1, "`justify` 仍要计不认识");
+    assert_eq!(bad.styled.ignored, 1, "`space-evenly` 仍要计不认识");
 }
 
 /// 着重号的形状/位置/颜色按 CSS 继承链落到文字上；两段位置可换序，单值默认 `right`。

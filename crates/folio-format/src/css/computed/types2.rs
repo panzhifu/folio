@@ -323,15 +323,14 @@ pub enum InlineVAlign {
 
 /// `ruby-align`：注音（`<rt>`）在它的基字上方横向摆在哪一段。
 ///
-/// 容器的前进量取「基字宽 / 注音宽」较宽那一条，注音就在这一段里贴起始边、居中或贴末边。
-/// 三档的落点只是同一个数的三种取法（[`RubyAlign::flow_offset`]），所以三档都真兑现。
+/// `auto` / `start` / `center` / `end` 只改注音整体在容器里的落点（[`Self::flow_offset`]）。
+/// `auto` 是初值，浏览器对单字与等长一律居中，所以折成 `center` —— 《诡秘之主》552 处
+/// 显式写的就是它。
 ///
-/// `auto` 是 CSS 的初值，规范让它「按基字与注音的长短自己定」，浏览器对单字与等长一律居中，
-/// 所以这里把它折成与 `center` 同一个画面 —— 而不是另猜一套分配规则。《诡秘之主》552 处
-/// 显式写的就是 `center`。
-///
-/// **不收** `justify` / `distribute` / `space-between` / `space-around`：那几档要改的是注音
-/// 自己逐字之间的字距（把注音摊到基字宽上），判不认识比猜一种摊法诚实。
+/// 另四档要改的是注音**逐字之间**的字距（把注音摊到基字宽上）：`space-between`
+/// 首字贴头、末字贴尾、缝均分；`space-around` 首尾半缝、其余整缝；`distribute`
+/// 首尾整缝（`justify` 是旧别名，按 `space-between` 接）。这不是平移，排版层在
+/// `push_ruby` 里按每档算出额外字距折进注音 run 的 `letter_spacing`，绘制/命中/断行同源。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RubyAlign {
     #[default]
@@ -339,19 +338,41 @@ pub enum RubyAlign {
     Start,
     Center,
     End,
+    /// 首字贴头、末字贴尾，剩余空间均摊到相邻字之间。
+    SpaceBetween,
+    /// 每字左右各半份余量：首尾半缝、中间整缝。
+    SpaceAround,
+    /// 每字左右各一份余量：首尾也留整缝。
+    Distribute,
 }
 
 impl RubyAlign {
-    /// 注音起点相对**容器起点**的横向偏移占「容器宽 − 注音宽」的几成。
-    ///
-    /// `Auto` 与 `Center` 同一数（见这一格的文档）。排版层只问这一个数，档位与像素的
-    /// 换算留在唯一一处，RTL 要反向时也只动调用点的那一个符号。
-    pub fn flow_offset(self, container: f32, annotation: f32) -> f32 {
+    /// 注音首字的起点相对**容器起点**的偏移 px。`Auto`/`Center` 居中；`auto` 同 `center`。
+    /// 分散档位里 `space-between` 首字贴起点，`space-around` 留半份缝，`distribute` 留整份缝。
+    pub fn flow_offset(self, container: f32, annotation: f32, gap_count: usize) -> f32 {
         let slack = (container - annotation).max(0.0);
         match self {
-            Self::Start => 0.0,
+            Self::Start | Self::SpaceBetween => 0.0,
             Self::Auto | Self::Center => slack * 0.5,
             Self::End => slack,
+            Self::SpaceAround => slack / (gap_count + 1) as f32 * 0.5,
+            Self::Distribute => slack / (gap_count + 2) as f32,
+        }
+    }
+
+    /// 注音相邻字之间每道缝额外加多少 px。`gap_count` 是注音符的相邻间隔数。
+    /// `space-between` 摊进 `n−1` 道缝；`space-around` 首尾各半份、共 `n` 份；
+    /// `distribute` 首尾各整份、共 `n+1` 份（首尾由 [`Self::flow_offset`] 让出）。
+    pub fn inter_char_gap(self, container: f32, annotation: f32, gap_count: usize) -> f32 {
+        if gap_count == 0 {
+            return 0.0;
+        }
+        let slack = (container - annotation).max(0.0);
+        match self {
+            Self::SpaceBetween => slack / gap_count as f32,
+            Self::SpaceAround => slack / (gap_count + 1) as f32,
+            Self::Distribute => slack / (gap_count + 2) as f32,
+            _ => 0.0,
         }
     }
 }

@@ -1019,7 +1019,7 @@ impl<'a> Collector<'a> {
             self.push_node(*child, white_space, own);
         }
         let base_end = self.text.len();
-
+        let note_start = base_end;
         let note_pieces = self.pieces.len();
         self.in_note = true;
         for child in &notes {
@@ -1077,13 +1077,12 @@ impl<'a> Collector<'a> {
         {
             self.widths[base_start + last.0] += extra;
         }
-
-        // 注音 piece：换成带位移的那一份样式，并把横向落点记上。
-        //
-        // `back` 是「沿字轴往回流走多少」，而 `Piece::x_offset` 与列表标记那一格同一口径 ——
-        // **物理**左偏移：横排往左是负，RTL 的流动本身从右往左，往回流就是往右（正）。
-        // 居中那一档两头同号同一个数，所以这一支只影响 `start` / `end` 两档。
-        let back = container - align.flow_offset(container, note_width);
+        // 分散档位把余量摊进注音 n−1 道缝；额外字距进 `letter_spacing`（绘制/命中同源），
+        // `x_offset` 物理左偏移（RTL 反号），`leading` 定首字起点。
+        let gap_count = self.text[note_start..note_end].chars().count().saturating_sub(1);
+        let extra_gap = align.inter_char_gap(container, note_width, gap_count);
+        let leading = align.flow_offset(container, note_width, gap_count);
+        let back = container - leading;
         let offset = if rtl { back } else { -back };
         let end = self.pieces.len();
         for index in note_pieces..end {
@@ -1091,6 +1090,7 @@ impl<'a> Collector<'a> {
                 continue;
             };
             shifted.baseline_shift += rise;
+            shifted.letter_spacing += extra_gap;
             let style = self.arena.intern(shifted);
             let piece = &mut self.pieces[index];
             piece.style = style;

@@ -72,8 +72,8 @@ pub(crate) const KNOWN_UNIMPLEMENTED: &[&str] = &[
     // 2026-10-31 一起移了出去：注音排在基字上方/下方（[`RubyPosition`]）与横向贴哪一段
     // （[`RubyAlign`]）都进了 `layout::wrap` 折 ruby 容器那一段，排版层真读这两格。
     // 触发的是《诡秘之主》—— 它是本机第一本带真 `<ruby>`/`<rt>` 的书（552 组、40 章），
-    // 所以「没有一本书能验证」那句理由不再成立。`inter-character` 与 `justify` 那一族
-    // 仍判不认识，理由写在各自枚举的文档上。
+    // 所以「没有一本书能验证」那句理由不再成立。`justify` 那一族 2026-12-02 起也接住
+    // （折进注音 run 的逐字字距）；`ruby-position: inter-character` 仍判不认识。
     // 定位一族 2026-10-29 接上了（`position: absolute|fixed` 与四个偏移，见
     // [`Positioning`]）—— 落点是封面/标题页那几块装饰（`left:50%; margin-left:-9.5em`
     // 那套居中写法）。`relative` 2026-11-04 起也收（流内整体位移，见 [`Positioning::Relative`]）；

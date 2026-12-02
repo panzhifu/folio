@@ -1,6 +1,6 @@
 //! `text-transform` 与 `content: attr()` 的收集层用例。
 
-use super::{justify_css, typeset, typeset_with};
+use super::{RUBY_CSS, justify_css, ruby_ink, typeset, typeset_with};
 use crate::{FontKey, JustifyMode, LineFragment, LineMetrics, Measure};
 use folio_format::css::computed::{Color, EmphasisPosition, EmphasisStyle};
 
@@ -429,4 +429,34 @@ fn ch_text_indent_uses_the_real_zero_advance() {
     let x = |laid: &crate::Layout| laid.lines[0].x;
     assert_eq!(x(&narrow.1), 16.0, "Mono：2ch=16px");
     assert_eq!(x(&wide.1), 20.0, "ZeroTen：2ch=20px");
+}
+/// `ruby-align` 的分散档位把注音摊到基字宽：`space-between` 首字贴头，
+/// `space-around` 首尾半缝，`distribute` 首尾整缝。额外字距进 `letter_spacing`
+/// （绘制/命中同源），首字偏移进 `x_offset`。
+#[test]
+fn ruby_align_spreads_the_annotation_across_the_base() {
+    let cases = [
+        ("space-between", 0.0, 20.0 / 3.0),
+        ("space-around", 2.5, 5.0),
+        ("distribute", 4.0, 4.0),
+    ];
+    for (value, ink_left, gap) in cases {
+        let css = format!("{} ruby {{ ruby-align: {value} }}", RUBY_CSS);
+        let (_, laid) = typeset("<p>前<ruby>愚者<rt>Fool</rt></ruby>后</p>", &css, 600.0);
+        let note = laid.lines[0]
+            .text_runs()
+            .find(|run| run.style.font_size == 10.0)
+            .expect("注音那一跑");
+        assert!(
+            (note.style.letter_spacing - gap).abs() < 0.01,
+            "`ruby-align: {value}` 的字距该是 {gap}，量出来 {}",
+            note.style.letter_spacing
+        );
+        assert!(
+            (ruby_ink(&laid)[2].1 - (20.0 + ink_left)).abs() < 0.01,
+            "`ruby-align: {value}` 的注音起点该是 {}，量出来 {}",
+            20.0 + ink_left,
+            ruby_ink(&laid)[2].1
+        );
+    }
 }
