@@ -71,6 +71,7 @@ impl<'a> Ctx<'a> {
                 let fixed = cell_style.width.and_then(|length| match length {
                     Length::Px(v) => Some(v + pad_x),
                     Length::Percent(p) => Some(p * available + pad_x),
+                    Length::Ch(_, fallback) => Some(fallback + pad_x),
                     Length::Auto => None,
                 });
                 let span = cell.colspan as f32;
@@ -336,6 +337,7 @@ impl<'a> Ctx<'a> {
         let fixed = style.width.and_then(|length| match length {
             Length::Px(v) => Some(v),
             Length::Percent(p) => Some(p * table_width),
+            Length::Ch(_, fallback) => Some(fallback),
             Length::Auto => None,
         });
         table::Column {

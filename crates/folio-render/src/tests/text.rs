@@ -1,8 +1,7 @@
 //! `text-transform` 与 `content: attr()` 的收集层用例。
 
-use super::{justify_css, typeset};
-use crate::JustifyMode;
-use crate::LineFragment;
+use super::{justify_css, typeset, typeset_with};
+use crate::{FontKey, JustifyMode, LineFragment, LineMetrics, Measure};
 use folio_format::css::computed::{Color, EmphasisPosition, EmphasisStyle};
 
 /// `uppercase` / `lowercase` 在字节与字符数都不变时生效。
@@ -385,4 +384,49 @@ fn parent_padding_top_disables_first_child_collapse() {
     );
     let p = layout.blocks.iter().find(|b| !b.text.is_empty()).unwrap();
     assert_eq!(p.y, 34.0, "pad4 隔断折叠：10+4+20=34：{}", p.y);
+}
+
+/// 一款把 `"0"` 量成 10px 的假字体：默认 `Mono` 那款是 8px（16 × 0.5）。
+/// 同一句 CSS 在两款字体下必须给出不同的 `ch`，否则就是还在走 0.5em 近似。
+struct ZeroTen;
+
+impl Measure for ZeroTen {
+    fn char_width(&self, ch: char, _font: &FontKey, size: f32) -> f32 {
+        if ch == '0' { 10.0 } else if ch == ' ' { size * 0.25 } else { size * 0.5 }
+    }
+    fn run_metrics(&self, text: &str, _font: &FontKey, size: f32) -> LineMetrics {
+        LineMetrics {
+            width: text.chars().map(|c| self.char_width(c, _font, size)).sum(),
+            ascent: size * 0.8,
+            descent: size * 0.2,
+        }
+    }
+}
+
+#[test]
+fn ch_width_uses_the_real_zero_advance() {
+    let html = "<p>字</p>";
+    let css = "body { margin: 0; padding: 0 } p { width: 2ch; margin: 0; padding: 0 }";
+    let narrow = typeset_with(&super::Mono, html, css, 300.0);
+    let wide = typeset_with(&ZeroTen, html, css, 300.0);
+    let width = |laid: &crate::Layout| {
+        laid.blocks
+            .iter()
+            .find(|b| b.text == "字")
+            .expect("段落该有块")
+            .width
+    };
+    assert_eq!(width(&narrow.1), 16.0, "Mono 的 '0' 是 8px，2ch=16px");
+    assert_eq!(width(&wide.1), 20.0, "ZeroTen 的 '0' 是 10px，2ch=20px");
+}
+
+#[test]
+fn ch_text_indent_uses_the_real_zero_advance() {
+    let html = "<p>字</p>";
+    let css = "body { margin: 0; padding: 0 } p { text-indent: 2ch; margin: 0; padding: 0 }";
+    let narrow = typeset_with(&super::Mono, html, css, 300.0);
+    let wide = typeset_with(&ZeroTen, html, css, 300.0);
+    let x = |laid: &crate::Layout| laid.lines[0].x;
+    assert_eq!(x(&narrow.1), 16.0, "Mono：2ch=16px");
+    assert_eq!(x(&wide.1), 20.0, "ZeroTen：2ch=20px");
 }

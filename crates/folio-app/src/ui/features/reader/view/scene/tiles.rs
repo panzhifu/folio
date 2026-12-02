@@ -173,6 +173,7 @@ fn fold_length(length: Length, basis: f32) -> Option<f32> {
     match length {
         Length::Px(v) => Some(v),
         Length::Percent(p) => Some(p * basis),
+        Length::Ch(_, fallback) => Some(fallback),
         Length::Auto => None,
     }
 }

@@ -469,6 +469,9 @@ pub enum Length {
     Px(f32),
     /// 比例，`50%` 存成 `0.5`。
     Percent(f32),
+    /// `ch`：CSS 定义为 `"0"` 字形的 advance。层叠期拿不到字体度量，存
+    /// `(倍数, 0.5em 近似 px)`；排版期按本元素字体解析成真值，见 [`Self::resolved`]。
+    Ch(f32, f32),
     /// `auto`。**只有外边距会走到这一档**：CSS 里 `padding: auto` 与 `text-indent: auto`
     /// 是非法值（层叠期就判不认识），`width: auto` 那一族用 `Option::None` 表示。
     ///
@@ -485,12 +488,22 @@ impl Length {
     pub const ZERO: Length = Length::Px(0.0);
 
     /// 按包含块基准长度折算成 px。`Auto` 给 0 —— 它真正的用处由排版层拿去均分
-    /// （见 [`Length::Auto`]），单看这一格就是「不占位」。
+    /// （见 [`Length::Auto`]），单看这一格就是「不占位」。`Ch` 用层叠期备下的
+    /// `0.5em` 近似值，让没有度量上下文的后处理也能给出旧口径的数。
     pub fn resolve(self, basis: f32) -> f32 {
         match self {
             Length::Px(v) => v,
             Length::Percent(p) => p * basis,
+            Length::Ch(_, fallback) => fallback,
             Length::Auto => 0.0,
+        }
+    }
+
+    /// 排版期拿到字体度量后的折算。`zero_advance` 是本元素字体下 `"0"` 的 advance。
+    pub fn resolved(self, zero_advance: f32) -> Self {
+        match self {
+            Length::Ch(units, _) => Length::Px(units * zero_advance),
+            other => other,
         }
     }
 

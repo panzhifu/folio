@@ -22,7 +22,7 @@ use folio_core::layout::fragment::{Fragment, FragmentOptions, fragments};
 use folio_core::layout::page::PageList;
 use folio_core::layout::{
     BlockCache, DecorSeed, Justify, Layout, LayoutInputs, LayoutKey, LayoutOptions, LineBox,
-    LineFragment, content_hash, layout_with_blocks, quantize_px,
+    LineFragment, content_hash, layout_with_blocks, quantize_px, resolve_ch_styles,
 };
 use folio_core::{Reader, TextDirection};
 use gpui_kit::{App, LineLayout, SharedString, TextSystem, Window};
@@ -434,7 +434,7 @@ fn typeset_job(mut input: TypesetInput) -> Result<Typeset, TaskError> {
         .screen_width
         .map_or(input.key.width as f32, |width| width as f32);
     rules.retain_for_viewport(viewport);
-    let styles = cascade(
+    let mut styles = cascade(
         &artifacts.dom,
         &rules,
         &Document::root_base(&input.prefs),
@@ -475,7 +475,7 @@ fn typeset_job(mut input: TypesetInput) -> Result<Typeset, TaskError> {
         input.mono_family,
         input.faces,
     );
-    // 走带块级缓存的入口：与裸 `layout` 同一条主流程，只是把「样式没变的块」直接搬过来。
+    resolve_ch_styles(&mut styles, &measure); // `ch` 真 advance：分片按 margin 切页也读这份表。
     let layout = layout_with_blocks(
         &mut input.blocks,
         &input.key,

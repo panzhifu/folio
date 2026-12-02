@@ -168,6 +168,11 @@ fn hash_length(length: Length, h: &mut impl Hasher) {
             1u8.hash(h);
             percent.to_bits().hash(h);
         }
+        Length::Ch(units, fallback) => {
+            3u8.hash(h);
+            units.to_bits().hash(h);
+            fallback.to_bits().hash(h);
+        }
         Length::Auto => 2u8.hash(h),
     }
 }

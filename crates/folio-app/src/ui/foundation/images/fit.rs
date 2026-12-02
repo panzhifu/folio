@@ -104,6 +104,7 @@ fn resolve_length(length: Length, basis: f32) -> Option<f32> {
     match length {
         Length::Px(value) => Some(value),
         Length::Percent(percent) => Some(percent * basis),
+        Length::Ch(_, fallback) => Some(fallback),
         Length::Auto => None,
     }
 }

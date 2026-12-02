@@ -54,16 +54,16 @@ pub(super) fn style(page: &Page, id: NodeId) -> &ComputedStyle {
     page.styled.get(id).expect("样式表应覆盖每个节点")
 }
 
-/// 断言按 px 读那一条边距 / 缩进。折出 `Percent` 会被这条直接判失败 —— 层叠期
-/// 不该折算百分比（那是排版期拿到包含块宽之后的事），出现 `Percent` 意味着取值层
-/// 走错了路。要验百分比就用 `Length::Percent(..)` 直接对；`Auto` 同理。
+/// 断言按 px 读那条边距/缩进。折出 `Percent` 直接判失败：层叠期不该折百分比
+/// （那是排版期拿包含块宽之后的事），出现它说明取值层走错了路。
+/// 要验百分比就用 `Length::Percent(..)` 直接对；`Auto` 同理。
+/// `Ch` 留到排版期按字体度量解析，层叠期也判失败。
 pub(super) fn px(l: Length) -> f32 {
     match l {
         Length::Px(v) => v,
         Length::Percent(p) => panic!("层叠期把百分比折掉了（{p}），折算点在排版期"),
-        Length::Auto => {
-            panic!("这一条是 `auto`，均分在排版期（layout::collect::solve_block_width）")
-        }
+        Length::Ch(_, _) => panic!("层叠期不该把 ch 折成 px（排版期按字体度量解析）"),
+        Length::Auto => panic!("这一条是 `auto`，均分在排版期（solve_block_width）"),
     }
 }
 

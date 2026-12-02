@@ -6,10 +6,12 @@ mod derived;
 mod grid_areas;
 mod grid_names;
 mod known;
+mod resolve_ch;
 mod types;
 mod types2;
 mod types3;
 pub use cascade::cascade;
+pub use resolve_ch::styled_dom as resolve_ch;
 use derived::first_strong_direction;
 pub use grid_names::resolve_named_line;
 pub(super) use known::KNOWN_UNIMPLEMENTED;
@@ -523,18 +525,15 @@ impl ComputedStyle {
 
     /// 四个角的圆角半径折成 px，顺序 `[左上, 右上, 右下, 左下]`，交给绘制层。
     ///
-    /// 百分比按**盒宽**折（CSS 里横半径按盒宽、纵半径按盒高，两者不等时是一个椭圆角；
-    /// gpui 的 `Corners` 只有圆角，所以这里取横半径那一份当代表）。
-    ///
-    /// 相邻两个角沿同一条边相加超过边长时，CSS 会把所有半径**等比缩小**；这里用
-    /// 「每个角不超过 `min(宽, 高) / 2`」这一条近似 —— 真书里的圆角是 `1em` 量级，
-    /// 离溢出差得远，等比缩放那一档只在作者写出荒唐数时才轮到。
+    /// 百分比按**盒宽**折（gpui 的 `Corners` 只有圆角，取横半径当代表）。
+    /// 每角夹到 `min(宽, 高)/2`：等比缩小那一档只在作者写出荒唐数时才轮到。
     pub fn corner_radii(&self, width: f32, height: f32) -> [f32; 4] {
         let cap = (width.min(height) / 2.0).max(0.0);
         self.border_radius.map(|radius| {
             let px = match radius {
                 Length::Px(v) => v,
                 Length::Percent(p) => p * width,
+                Length::Ch(_, fallback) => fallback,
                 Length::Auto => 0.0,
             };
             px.clamp(0.0, cap)
@@ -1077,6 +1076,7 @@ impl std::hash::Hash for ComputedStyle {
                     2u8.hash(h);
                     f(*p, h);
                 }
+                Length::Ch(units, fallback) => { 4u8.hash(h); f(*units, h); f(*fallback, h); }
                 // `auto` 没有数可折，档位本身就是键里的那一格。
                 Length::Auto => 3u8.hash(h),
             }
@@ -1393,7 +1393,7 @@ impl std::hash::Hash for ComputedStyle {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct StyledDom {
     /// 按 `Dom::nodes` 下标索引；文本节点也有一条（整份继承父元素）。
     pub styles: Vec<ComputedStyle>,

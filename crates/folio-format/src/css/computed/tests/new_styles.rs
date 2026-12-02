@@ -8,12 +8,16 @@ use crate::css::computed::{
     FontKerning, FontSmoothing, FontStretch, Hyphens, Length, TextCombine, TextRendering,
 };
 
-/// `ch` / `q` 单位：`ch` 按 0.5em 近似，`q` 是 1/4 mm 精确折算。
+/// `ch` / `q` 单位：`ch` 留成倍数交给排版期按 `"0"` 字形解析，`q` 是 1/4 mm 精确折算。
 #[test]
 fn ch_and_q_units_resolve() {
     let page = author("<p>x</p>", "p { width: 2ch; height: 4q }");
     let p = style(&page, tag(&page, "p"));
-    assert_eq!(p.width, Some(Length::Px(16.0)), "2ch = 2 × 0.5 × 16px");
+    assert_eq!(
+        p.width,
+        Some(Length::Ch(2.0, 16.0)),
+        "2ch 层叠期留 2 倍与 0.5em 近似 16px"
+    );
     assert_eq!(
         p.height,
         Some(Length::Px(4.0 * 96.0 / 25.4 / 4.0)),

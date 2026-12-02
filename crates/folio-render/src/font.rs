@@ -23,6 +23,11 @@ fn hash_length<H: std::hash::Hasher>(length: folio_format::css::computed::Length
             1u8.hash(state);
             v.to_bits().hash(state);
         }
+        folio_format::css::computed::Length::Ch(units, fallback) => {
+            3u8.hash(state);
+            units.to_bits().hash(state);
+            fallback.to_bits().hash(state);
+        }
         folio_format::css::computed::Length::Auto => 2u8.hash(state),
     }
 }

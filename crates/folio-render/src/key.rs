@@ -73,7 +73,7 @@ use folio_format::metrics::Metric;
 ///
 /// 只有带 ruby 的书会真重排（本机语料 40 章 / 552 组，其余书一行都不变），但旧行盒里那些
 /// 容器是拆开的、行高也少一截，留着就是「改了等于没改」。
-pub const METRICS_REV: u32 = 3;
+pub const METRICS_REV: u32 = 4;
 
 /// 长度量化：1 px 一档。选 1 px 是为了「跟手」（拖窗口时边拖边排），代价是多几次重排；
 /// 2–4 px 更省但会晚一拍。

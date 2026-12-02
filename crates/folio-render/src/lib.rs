@@ -71,6 +71,17 @@ pub use key::{LayoutInputs, LayoutKey, METRICS_REV, content_hash, quantize_px};
 pub use page::{Page, PageList};
 pub use ports::{ImageProvider, LineMetrics, Measure, NoImages, ResolvedImage};
 
+/// 把层叠结果里的 `ch` 按真实 `"0"` advance 折成 px。
+///
+/// 排版入口内部会自己 resolve 一份副本；这一步给需要在排版之外读样式的调用方
+/// （分片器按 margin 切页）用，确保两边拿到同一个数。
+pub fn resolve_ch_styles(styles: &mut StyledDom, measure: &dyn Measure) {
+    folio_format::css::computed::resolve_ch(styles, |s| {
+        let font = FontKey::of(s);
+        measure.char_width('0', &font, s.font_size)
+    });
+}
+
 /// 排版 `root` 的全部内容。`root` 通常是 `<body>`：它的 padding 生效，
 /// 字号与字体取它自己的计算样式（读者偏好已经在 `cascade` 的根样式里注入）。
 ///
@@ -124,6 +135,13 @@ fn layout_inner(
     images: &dyn ImageProvider,
     cache: Option<&mut BlockCache>,
 ) -> Layout {
+    // `ch` 是 `"0"` 字形的 advance，层叠期拿不到字体度量，只能记下倍数。
+    // 这里按每份样式的字体量一次真 advance，把 `Ch` 折成 `Px`；下游所有
+    // `.resolve()`、分片与绘制就都读同一个真值，不必各自再带一份 Measure。
+    let mut resolved = styles.clone();
+    resolve_ch_styles(&mut resolved, measure);
+    let styles = &resolved;
+
     // 子树样式哈希只在开了缓存时才算 —— 它是一趟额外的 DOM 遍历。
     let hashes = cache.as_ref().map(|_| subtree_style_hash(dom, styles));
     let mut ctx = Ctx {
