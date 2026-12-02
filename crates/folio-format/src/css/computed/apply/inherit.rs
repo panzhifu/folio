@@ -69,6 +69,7 @@ pub(crate) fn inherit_from(parent: &ComputedStyle) -> ComputedStyle {
         // `list-style-type` 在 CSS 2.1 里可继承，`<ol>` 的十进制就是靠这一行才落到
         // 每一个 `<li>` 上的（浏览器 UA 表写的是 `ol { list-style-type: decimal }`）。
         list_style_type: parent.list_style_type,
+        list_style_position_inside: parent.list_style_position_inside,
         // `hyphens` 在 CSS 里可继承，写法与 `word_spacing` 同一档：书里通常在
         // `<body>` 或 `html` 上声明一次「这本书不许在连字符处断行」。
         hyphens: parent.hyphens,

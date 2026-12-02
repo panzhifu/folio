@@ -908,9 +908,8 @@ impl<'a> Ctx<'a> {
     ///   给它的是 UA 那句 `ul` / `ol { padding-left: 2.5em }`。
     /// - **只在完整排版那一趟做**：轻量模式只量高，标记不改任何高度，跟着做等于每次
     ///   多付一次 `run_metrics`。
-    /// - **贴在块级缓存之外**（所以调用点在 `block()` 返回之后）：缓存里那份行盒永远
-    ///   没有标记，复用时照样贴得回去。反过来 —— 在块内部贴好再缓存 —— 会让序号跟着
-    ///   缓存走，读者删掉列表头一项，第二项还顶着旧的号。
+    /// - **贴在块级缓存之外**（调用点在 `block()` 返回之后）：缓存里的行盒没有标记，
+    ///   复用时照样贴回去；贴好再缓存会让序号跟着缓存走，删一项后第二项顶旧号。
     fn attach_marker(
         &mut self,
         node: NodeId,
@@ -929,12 +928,13 @@ impl<'a> Ctx<'a> {
         let Some(line) = self.lines.get_mut(lines_start) else {
             return; // 空列表项（`<li></li>`）没有第一行可挂
         };
-        // `outside` 的那一起始边：横排在行盒之左，RTL 在行盒之右（RTL 行的右边才是起点）。
-        let offset = if style.direction == Direction::Rtl {
-            line.width + gap
-        } else {
-            -(metrics.width + gap)
-        };
+        let offset = super::marker::marker_offset(
+            style.list_style_position_inside,
+            style.direction == Direction::Rtl,
+            line.width,
+            metrics.width,
+            gap,
+        );
         line.fragments.insert(
             0,
             LineFragment::Marker(MarkerRun {

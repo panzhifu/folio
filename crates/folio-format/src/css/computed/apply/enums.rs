@@ -5,6 +5,21 @@
 
 use super::super::{ComputedStyle, FlexWrap, WhiteSpace, WordBreak};
 
+/// `list-style-position`：可继承，默认 `outside`（标记挂行盒外侧）。
+pub(super) fn apply_list_style_position(style: &mut ComputedStyle, value: &str) -> bool {
+    match value.to_ascii_lowercase().as_str() {
+        "inside" => {
+            style.list_style_position_inside = true;
+            true
+        }
+        "outside" => {
+            style.list_style_position_inside = false;
+            true
+        }
+        _ => false,
+    }
+}
+
 /// `flex-wrap`：`wrap-reverse` 与 `wrap` 共用装箱，差别在交叉轴反序，留给排版层。
 pub(super) fn apply_flex_wrap(style: &mut ComputedStyle, value: &str) -> bool {
     match value.to_ascii_lowercase().as_str() {

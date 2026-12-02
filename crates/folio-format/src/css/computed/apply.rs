@@ -7,7 +7,7 @@ mod enums;
 mod inherit;
 mod values;
 use border::apply_border;
-use enums::{apply_flex_wrap, apply_white_space, apply_word_break};
+use enums::{apply_flex_wrap, apply_list_style_position, apply_white_space, apply_word_break};
 pub(crate) use inherit::inherit_from;
 use values::*;
 pub(crate) use values::{apply_in_cascade_order, parse_inline_style};
@@ -1235,7 +1235,7 @@ pub(super) fn apply(
         // 其余值要的是作者块级多栏，还没接。《西游记》2 个元素写的 `oeb-column-number: 1`。
         "oeb-column-number" => value.trim() == "1",
         "list-style-image" => value.eq_ignore_ascii_case("none"),
-        "list-style-position" => value.eq_ignore_ascii_case("outside"),
+        "list-style-position" => apply_list_style_position(style, value),
         "list-style-type" => match parse_list_style(value) {
             Some(kind) => {
                 style.list_style_type = kind;

@@ -9,6 +9,24 @@
 
 use folio_format::css::computed::ListStyle;
 
+/// `::marker` 相对行盒起点的横向偏移：inside 占内容起点那一格（0），
+/// outside 挂行盒外侧（LTR 在左为负、RTL 在右为正）。
+pub(super) fn marker_offset(
+    inside: bool,
+    rtl: bool,
+    line_width: f32,
+    marker_width: f32,
+    gap: f32,
+) -> f32 {
+    if inside {
+        0.0
+    } else if rtl {
+        line_width + gap
+    } else {
+        -(marker_width + gap)
+    }
+}
+
 /// 第 `index` 项（**1 起**）的标记文字。`None` = 一个字符都不画。
 ///
 /// 两种情形给 `None`：作者写了 `list-style-type: none`，以及这一项落在表外又实在

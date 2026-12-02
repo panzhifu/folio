@@ -3323,8 +3323,8 @@ fn the_duokan_text_indent_prefix_is_the_same_declaration() {
     assert_eq!(page.styled.ignored, 0);
 }
 
-/// `list-style-image` 与 `list-style-position` **按初值做就等于做对了**：标记只有文字、
-/// 挂在流动之外，正是 `none` 与 `outside` 的意思，所以收初值、拒其余值。
+/// `list-style-image` 的 `none` 按初值做就等于做对了；`url()` 图源还没做，判不认识。
+/// `list-style-position` 两档都已接（inside 从 2026-12-02 起）。
 #[test]
 fn the_list_style_initials_are_applied_and_other_values_are_not() {
     let base = ComputedStyle::default();
@@ -3350,8 +3350,8 @@ fn the_list_style_initials_are_applied_and_other_values_are_not() {
     );
     assert_eq!(
         declaration_status(&decl("list-style-position", "inside"), &base, 16.0),
-        DeclStatus::Unparsed,
-        "`inside` 要把标记塞进首行，还没做"
+        DeclStatus::Applied,
+        "inside 已接：标记占首行内容起点"
     );
     assert_eq!(
         declaration_status(&decl("list-style-image", "none; x"), &base, 16.0),

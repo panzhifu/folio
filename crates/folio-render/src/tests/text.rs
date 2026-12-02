@@ -330,3 +330,19 @@ fn rtl_lines_are_justified_towards_the_left() {
     assert!(j.shift(1) < 0.0, "余量往左摊，位移取负");
     assert!(line.ink_width() >= line.width, "墨迹宽含摊开的余量");
 }
+
+/// `list-style-position: inside` 的标记从行盒内容起点起排，不挂到外侧留白里。
+#[test]
+fn inside_marker_starts_at_the_line_content_edge() {
+    let html = "<ol style=\"list-style-position:inside\"><li>一</li></ol>";
+    let (_, layout) = typeset(html, "", 300.0);
+    let marker = layout.lines[0]
+        .fragments
+        .iter()
+        .find_map(|f| match f {
+            LineFragment::Marker(m) => Some(m),
+            _ => None,
+        })
+        .expect("首行应有标记");
+    assert_eq!(marker.offset, 0.0, "inside 标记从内容起点起排");
+}

@@ -580,3 +580,16 @@ fn font_variant_shorthand_covers_caps_ligatures_numeric_and_east_asian() {
     let bad = author("<p>x</p>", "p { font-variant: all-petite-caps }");
     assert_eq!(bad.styled.ignored, 1);
 }
+
+/// `list-style-position` 两档进样式、可继承；简写里的位置词也接住。
+#[test]
+fn list_style_position_inside_is_inherited() {
+    let page = author("<ol><li>一</li></ol>", "ol { list-style-position: inside }");
+    assert!(
+        style(&page, tag(&page, "li")).list_style_position_inside,
+        "li 继承 ol 的 inside"
+    );
+    let short = author("<p>x</p>", "p { list-style: inside square }");
+    assert_eq!(page.styled.ignored, 0);
+    assert_eq!(short.styled.ignored, 0, "简写里的 inside 认得");
+}

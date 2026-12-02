@@ -721,15 +721,13 @@ pub struct ComputedStyle {
     /// `justify-self`：grid 子项在格子里的行内轴对齐。不继承。
     pub justify_self: JustifySelf,
     /// `list-style-type`。只有 `display: list-item`（UA 给 `<li>`）的块会读它。
-    ///
-    /// CSS 2.1 里它**是可继承**的，而这正是 `<ol>` 的十进制落到每一个 `<li>` 的唯一
-    /// 通路：浏览器 UA 表写的是 `ol { list-style-type: decimal }`，而不是往每个 li 上
-    /// 撒一条规则。所以 `inherit_from` 必须带它 —— 不带的话 `<ol><li>` 会全线画成圆点。
+    /// CSS 2.1 可继承：`<ol>` 的十进制靠 `ol { list-style-type: decimal }` 落到每个 `<li>`，
+    /// `inherit_from` 必须带它，否则 `<ol><li>` 全线画成圆点。
     pub list_style_type: ListStyle,
-    /// `float`。非 `None` 时这一块离开常规流：排版层给它算宽、摆在侧边，
-    /// 并把它记进当前块格式上下文的浮动表（见 `layout::collect::PlacedFloat`）。
-    /// 块级盒与行内盒走的是两条路，行内那一条只认段首那一档 —— 判据与没接的那半截
-    /// 写在 [`Float`]。
+    /// `list-style-position: inside`：标记占行盒内容起点一格（默认 outside 挂外侧）。
+    pub list_style_position_inside: bool,
+    /// `float`。非 `None` 时离开常规流：排版层算宽、摆侧边并记进当前 BFC 的浮动表。
+    /// 行内那一条只认段首那一档，判据与没接的半截写在 [`Float`]。
     pub float: Float,
     /// `clear`。不继承（CSS 规定），只在**这一块**的顶边上生效。
     pub clear: Clear,
@@ -1010,6 +1008,7 @@ impl Default for ComputedStyle {
             justify_self: JustifySelf::Auto,
             quotes: None,
             list_style_type: ListStyle::default(),
+            list_style_position_inside: false,
             float: Float::default(),
             clear: Clear::default(),
             color: None,
@@ -1272,6 +1271,7 @@ impl std::hash::Hash for ComputedStyle {
         }
         self.quotes.hash(h);
         (self.list_style_type as u8).hash(h);
+        self.list_style_position_inside.hash(h);
         (self.float as u8).hash(h);
         (self.clear as u8).hash(h);
         self.color.hash(h);
