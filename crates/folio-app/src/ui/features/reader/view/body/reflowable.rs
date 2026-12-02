@@ -45,9 +45,7 @@ use super::marks::{MarkSpot, annotation_fills, speech_fill};
 use super::paper::{CaptureRole, PageScene, Paper, PaperBody, PaperCapture, Picture};
 use super::shape::shape_runs;
 use super::turn_view;
-use super::{
-    ContinuousArm, FrameOut, PagedArm, RenderFrame, TurnPaint, column_cut, local_band,
-};
+use super::{ContinuousArm, FrameOut, PagedArm, RenderFrame, TurnPaint, column_cut, local_band};
 
 /// 一栏渲染要往里写的产物。
 struct PageSceneTargets<'a> {
@@ -357,27 +355,20 @@ impl ReaderSession {
             None => self.scroll_y,
         };
         self.scroll_painted = painted_y;
-        // 整页画的背板：**每一章各一张**，跟着这一章滚，铺满整窗。只画当前
-        // 锚章的话，短章/章界会先空出一截白；逐章画、后一章盖前一章，图与图
-        // 之间就不会有缝。固定底图章也走这条 —— `background-attachment:
-        // fixed` 在滚动阅读里要的是「这张图跟着这一章走」，钉在窗口上反而不
-        // 动（读者报的「底图不会跟着滚」）。
+        // 整页画的背板：每章各一张、跟着这一章滚，铺满整窗；逐章画、后章盖前章，
+        // 图与图之间就不会有缝。`background-attachment: fixed` 例外：只画锚章那一张，
+        // 矩形钉在视口上（top=0、整窗高），滚动时不随章走；邻章的 fixed 背景跳过，
+        // 免得多张钉视口的图叠在一起。非 fixed 的整页画仍逐章铺。
         let size = window.viewport_size();
         let anchor = book.chapter_index();
-        // 背板铺的是**这一章自己的盒子**：盒子从章基线起，里面先是页眉带那
-        // 一截（`Book::chapter_top`），再是正文。图顶因此就是章盒顶，不让开
-        // `content_top` —— 上一章的正文现在也不会漏进这一格（章高把它算进去了），
-        // 让开只会让两张满版图之间空出一条缝（读者报的「图片之间有间隙」）。
+        // 背板铺这一章自己的盒子：图顶 = 章盒顶，不让开 `content_top`（章高已把上一章
+        // 正文算进去），让开反而让两张满版图之间空出一条缝。
         let art_top = |base: f32| base - painted_y;
-        // 图高：章盒与「整窗 + 页眉带」里矮的那个。整页画那一档的盒子正好是这个数
-        // （排版侧撑到整窗，盒子再加 `content_top`），两张满版图首尾相接；比屏还高的
-        // 插图章只铺一屏多一点。这两个数从前都按整窗取，与「章盒里还有一截页眉」差着
-        // 一个 `content_top` —— 章的正文被算进链里之后，铺贴这一侧才跟着对齐。
+        // 图高取章盒与「整窗 + 页眉带」里矮的那个：整页画章首尾相接，比屏高的插图章
+        // 只铺一屏多，与「章盒里还有一截页眉」的口径对齐。
         let art_h = |height: f32| height.min(window_h + content_top);
-        // 邻章先画、**锚章最后画**：每张背板都盖住自己这一格，后画的会压住
-        // 前一张的下半截。锚章最后入树，它这一屏的底图才压得住下一章从章首
-        // 开始铺上来的那张（读者报的「封面下半截被下一章的黑底盖住」）。滚动
-        // 换锚时下一章自然接上。
+        // 邻章先画、锚章最后画：后画的压住前一张的下半截，锚章这一屏的底图才压得住
+        // 下一章从章首铺上来的那张；滚动换锚时下一章自然接上。
         let mut anchor_h = 0.0;
         for placed in book.placements(chapter_gap) {
             if placed.index == anchor {
@@ -392,6 +383,9 @@ impl ReaderSession {
             let Some(art) = page_art_for_doc(placed.index, doc, want_aspect) else {
                 continue;
             };
+            if art.fixed {
+                continue;
+            }
             let height = art_h(placed.height);
             if height <= 0.0 {
                 continue;
@@ -420,16 +414,23 @@ impl ReaderSession {
             // 锚章与邻章同一口径：图顶 = 这一节盒子的顶（章基线 − 滚量），
             // 图高 = 盒子与「整窗 + 页眉带」里矮的那个。锚章还没进链时
             // （`anchor_h == 0`）退回整窗，与从前一样先铺一屏。
+            // `background-attachment: fixed` 例外：真钉视口，矩形不减 painted_y。
             let height = if anchor_h > 0.0 {
                 anchor_h
             } else {
                 art_h(window_h)
             };
+            let (top, height) = super::art::scroll_backdrop_rect(
+                art.fixed,
+                art_top(base),
+                height,
+                f32::from(size.height),
+            );
             let pictures = scroll_art_pictures(art, f32::from(size.width), height, doc.images());
             if let Some(decor) = crate::ui::features::reader::view::scene::backdrop_decor(
                 &pictures,
                 0.0,
-                art_top(base),
+                top,
                 f32::from(size.width),
                 height,
                 doc.images(),
@@ -1902,11 +1903,7 @@ struct PicturePageAsk<'a> {
 /// 只走这一条绘制路径：从前停稳帧还在下面另铺一层按 manifest 声明尺寸算的背板，
 /// 与这条按解码后像素算 `object-fit` 的层在留白处露出两种宽度 —— 翻页动画那一帧
 /// 没有背板，于是读成「翻动时宽度一致、停稳一瞬变窄」。
-fn paint_picture_page(
-    ask: PicturePageAsk<'_>,
-    scene: &mut Scene,
-    out: &mut FrameOut,
-) {
+fn paint_picture_page(ask: PicturePageAsk<'_>, scene: &mut Scene, out: &mut FrameOut) {
     let PicturePageAsk {
         doc,
         picture,
@@ -2135,7 +2132,8 @@ fn paint_scene_images(
                 image.fit,
                 image.position,
                 image.opacity,
-                pan, image.clip, // 捕获副本与实时层共用同一裁剪框
+                pan,
+                image.clip, // 捕获副本与实时层共用同一裁剪框
                 rendered.clone(),
             ));
         }
@@ -2148,7 +2146,8 @@ fn paint_scene_images(
                 image.fit,
                 image.position,
                 image.opacity,
-                pan, image.clip,
+                pan,
+                image.clip,
                 rendered.clone(),
             ));
         }
@@ -2161,7 +2160,8 @@ fn paint_scene_images(
                 image.fit,
                 image.position,
                 image.opacity,
-                pan, image.clip,
+                pan,
+                image.clip,
                 rendered.clone(),
             ));
             *capture.incoming_images += 1;

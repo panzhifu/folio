@@ -75,6 +75,9 @@ pub struct DecorSeed {
     /// 滤掉 —— 否则同一张画会在版心里再画一遍，位置还差着一个页眉与安全区。
     /// 判据与「这一章至少一屏高」那条同源（见 `layout_inner`）。
     pub full_bleed: bool,
+    /// 与 `full_bleed` 同源但更窄：只有 `background-attachment: fixed` 的根底图才为真。
+    /// 绘制侧据此在连续滚动档把它钉在视口（不减 painted_y）；cover / 单图页为假，仍跟章走。
+    pub fixed_root: bool,
     /// 祖先 `overflow: hidden|clip` 给这一块的裁剪框（章内物理坐标）。
     /// `None` = 不在任何 overflow 祖先里；块自己的 `overflow` 不裁自己的边框与底色。
     pub clip: Option<crate::ClipRect>,

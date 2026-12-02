@@ -628,6 +628,7 @@ impl Layout {
             let page_box =
                 index == 0 || (block.y <= 0.5 && block.height + 0.5 >= self.height * 0.8);
             let full_bleed = (fixed_bg && page_box) || (index == 0 && self.root_full_bleed);
+            let fixed_root = fixed_bg && page_box;
             // `background-clip` 的裁剪盒：百分比内边距按这一块的宽折（包含块宽在这里拿不到，
             // 与表格量固有宽同一档近似）。
             let pad =
@@ -666,6 +667,7 @@ impl Layout {
                 background_rect,
                 origin_rect,
                 full_bleed,
+                fixed_root,
                 clip: self.ancestor_clip_rect(index, styles),
                 background: style.background_color,
                 radius: style.corner_radii(block.width, block.height),

@@ -16,6 +16,8 @@ pub(super) struct PageArt {
     pub(super) pictures: Vec<folio_core::layout::DecorPicture>,
     /// 单图页：那唯一一张图已经在背板上，正文那一章整章不画。
     pub(super) picture_only: bool,
+    /// `background-attachment: fixed` 的根底图：连续滚动档钉在视口，不随内容滚。
+    pub(super) fixed: bool,
 }
 
 /// 这一帧的整页画：当前章（视口顶所在的那章）是一整页底图、或整章只有一张满宽图。
@@ -90,6 +92,7 @@ pub(super) fn page_art_for_doc(
             chapter,
             pictures: seed.pictures().cloned().collect(),
             picture_only: false,
+            fixed: seed.fixed_root,
         });
     }
     // 2) 单图页：Calibre 封面、整页插图章。判据**不问界面**——排版层切完片之后那一片
@@ -128,6 +131,7 @@ pub(super) fn page_art_for_doc(
             &href, fit,
         )],
         picture_only: true,
+        fixed: false,
     })
 }
 
@@ -177,4 +181,36 @@ pub(super) fn page_art_element_id(chapter: usize, page: usize) -> gpui_kit::Elem
 /// `picture_only` 是同一件事，别在这里另写一份。
 pub(in crate::ui::features::reader) fn chapter_is_picture_only_page(doc: &Document) -> bool {
     doc.is_picture_only_page()
+}
+
+/// 连续滚动档整页画的 `(top, height)`：fixed 钉视口（顶 0、整窗高），
+/// 其余按章盒顶（调用方已减 painted_y）与给定高度。纯函数便于钉住两种口径。
+pub(super) fn scroll_backdrop_rect(
+    fixed: bool,
+    chapter_top: f32,
+    height: f32,
+    viewport_height: f32,
+) -> (f32, f32) {
+    if fixed {
+        (0.0, viewport_height)
+    } else {
+        (chapter_top, height)
+    }
+}
+
+#[cfg(test)]
+mod rect_tests {
+    use super::scroll_backdrop_rect;
+
+    #[test]
+    fn fixed_backdrop_pins_to_viewport_others_follow_chapter() {
+        assert_eq!(
+            scroll_backdrop_rect(true, -500.0, 800.0, 600.0),
+            (0.0, 600.0)
+        );
+        assert_eq!(
+            scroll_backdrop_rect(false, -500.0, 800.0, 600.0),
+            (-500.0, 800.0)
+        );
+    }
 }

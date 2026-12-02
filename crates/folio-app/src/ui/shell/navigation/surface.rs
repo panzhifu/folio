@@ -37,6 +37,20 @@ const BLUR_RADIUS: f32 = 40.0;
 /// 0.62 → 0.45：读者要的是「看得见底下滚过去的是什么」。模糊把底下压成色块之后，
 /// 0.45 的白（或黑）已经够把标签托住；再薄下去浅色主题里那条发丝线就成了唯一的边界。
 const GLASS_TINT: f32 = 0.45;
+/// 没有真模糊的后端（macOS 的 Metal、Windows 的 DirectX）退回「半透明 + 描边」，
+/// 底下内容不被压成色块，tint 太薄标签就会在封面/正文上读成一团；这两端把 tint 提到
+/// 0.68。wgpu 端（Android / Linux 桌面）有真模糊，仍用 [`GLASS_TINT`]。
+fn glass_tint() -> f32 {
+    if cfg!(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "windows"
+    )) {
+        0.68
+    } else {
+        GLASS_TINT
+    }
+}
 /// 描边的浓度。玻璃的边要比实心卡片轻一档，否则中间再透、四周围一圈实线还是读成一块板。
 const GLASS_EDGE: f32 = 0.65;
 /// 侧栏那一格的尺寸。
@@ -65,7 +79,7 @@ pub(super) fn floating(cx: &App) -> Div {
     div()
         .rounded(px(NAV_RADIUS))
         .backdrop_blur(px(BLUR_RADIUS))
-        .bg(cx.theme().sidebar.opacity(GLASS_TINT))
+        .bg(cx.theme().sidebar.opacity(glass_tint()))
         .border_1()
         .border_color(cx.theme().sidebar_border.opacity(GLASS_EDGE))
 }

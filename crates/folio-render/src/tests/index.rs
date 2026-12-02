@@ -402,6 +402,7 @@ fn reference_seeds(layout: &Layout, styles: &StyledDom) -> Vec<DecorSeed> {
             background_rect,
             origin_rect,
             full_bleed: false,
+            fixed_root: false,
             clip: None,
             background: style.background_color,
             radius: style.corner_radii(block.width, block.height),
@@ -684,4 +685,45 @@ fn a_gradient_and_a_spread_shadow_reach_the_decor_seed() {
     );
     assert_eq!(shadow.color, Some(Color(0x12, 0x34, 0x56, 0xff)));
     assert!(!shadow.inset);
+}
+
+/// `background-attachment: fixed` 的根底图同时标 full_bleed 与 fixed_root；
+/// 普通底图只标 full_bleed，绘制侧据此区分「钉视口」与「跟章走」。
+#[test]
+fn fixed_root_distinguishes_fixed_background_from_cover() {
+    use crate::{LayoutOptions, NoImages, layout};
+    use folio_format::css::computed::{ComputedStyle, cascade};
+    use folio_format::css::{Origin, RuleSet};
+    use folio_format::dom::Dom;
+
+    let dom = Dom::parse("<body><p>x</p></body>".as_bytes());
+    let styles = cascade(
+        &dom,
+        &RuleSet::parse(
+            "body{margin:0;padding:0;background-image:url(a.jpg);             background-size:cover;background-attachment:fixed}",
+            Origin::Author,
+        ),
+        &ComputedStyle::default(),
+        "",
+    );
+    let body = dom
+        .elements()
+        .find(|(id, _)| dom.tag_name(*id) == Some("body"))
+        .unwrap()
+        .0;
+    let opts = LayoutOptions {
+        width: 200.0,
+        light: false,
+        allow_vertical: false,
+        page_height: Some(600.0),
+        screen_width: Some(200.0),
+        screen_height: Some(600.0),
+    };
+    let laid = layout(&dom, &styles, body, opts, &crate::tests::Mono, &NoImages);
+    assert!(
+        laid.decor_seeds(&styles)
+            .iter()
+            .any(|seed| seed.full_bleed && seed.fixed_root),
+        "fixed 根底图应同时标两格"
+    );
 }

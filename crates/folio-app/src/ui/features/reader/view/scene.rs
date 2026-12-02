@@ -263,7 +263,6 @@ impl Scene {
                             // 影子与装饰线同一条来路：`RunStyle` → `RowUnit` → 绘制层。
                             .shadowed(unit.text_shadows.clone())
                             .stroked(unit.text_stroke)
-                            // 着重号：颜色缺省跟字色，绘制层在每个非空白字形旁画点。
                             .emphasis(
                                 unit.emphasis,
                                 unit.emphasis_color.map(|c| run_color(Some(c), foreground)),
@@ -550,6 +549,7 @@ mod tests {
             origin_rect: (12.0, y, 300.0, height),
             background: Some(Color(193, 204, 192, 255)),
             full_bleed: false,
+            fixed_root: false,
             clip: None,
             paint_opacity: 1.0,
             radius: [0.0; 4],
