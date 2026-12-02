@@ -1,7 +1,7 @@
 //! 层叠序（z-index / stacking context）的绘制顺序用例。
 //! 从 `tests.rs` 分出，只因为那个文件贴着行数上限；共享 helper 经 `super` 取用。
 
-use super::{find, typeset};
+use super::{LineFragment, find, typeset};
 use folio_format::dom::Dom;
 
 /// 每行按 owner 的祖先链收集层叠上下文 z：相对定位标题 [1]，正文没有上下文 → `None`。
@@ -62,5 +62,26 @@ fn nested_contexts_keep_the_outer_to_inner_chain() {
         laid.line_z[line].as_deref(),
         Some(&[1, 2][..]),
         "外层先、内层后"
+    );
+}
+
+/// 绝对定位盒以最近的 relative 祖先为包含块，不是章盒。
+#[test]
+fn absolute_child_uses_nearest_relative_ancestor() {
+    let html = "<div style=\"position:relative;margin-left:50px\"><span style=\"position:absolute;left:0;top:0\">甲</span></div>";
+    let (_, layout) = typeset(html, "div { width: 100px; font-size: 16px }", 300.0);
+    let abs_line = layout
+        .lines
+        .iter()
+        .find(|l| {
+            l.fragments
+                .iter()
+                .any(|f| matches!(f, LineFragment::Text(_)))
+        })
+        .expect("绝对盒应独成一行");
+    assert_eq!(
+        abs_line.x, 50.0,
+        "left:0 落在 relative 祖先的内容起点：{}",
+        abs_line.x
     );
 }

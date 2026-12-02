@@ -127,7 +127,7 @@ impl<'a> Ctx<'a> {
                 continue;
             }
             if matches!(s.position, Positioning::Absolute | Positioning::Fixed) {
-                self.absolute.push((child, y));
+                self.collect_absolute(child, y);
                 continue;
             }
             kids.push(child);

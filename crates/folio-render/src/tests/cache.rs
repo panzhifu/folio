@@ -490,3 +490,31 @@ fn first_child_collapse_gap_is_part_of_the_block_key() {
     );
     assert_same_lines(&got, &fresh);
 }
+
+/// 含绝对定位后代的块被缓存后，命中那一趟也要把绝对盒搬回来（否则滚回去装饰消失）。
+#[test]
+fn a_cached_block_replays_its_absolute_anchors() {
+    let html = "<div class=box><span style=\"position:absolute;left:2px;top:0\">甲</span>乙</div><p>尾</p>";
+    let dom = Dom::parse(html.as_bytes());
+    let body = body_of(&dom);
+    let styles = cascade(&dom, &RuleSet::default(), &ComputedStyle::default(), "");
+    let opts = LayoutOptions {
+        width: 200.0,
+        light: false,
+        allow_vertical: false,
+        page_height: None,
+        screen_width: None,
+        screen_height: None,
+    };
+    let key = key_for(html, 200.0);
+    let fresh = layout(&dom, &styles, body, opts, &Mono, &NoImages);
+    let mut cache = BlockCache::new();
+    let first = layout_with_blocks(
+        &mut cache, &key, &dom, &styles, body, opts, &Mono, &NoImages,
+    );
+    assert_same_lines(&first, &fresh);
+    let second = layout_with_blocks(
+        &mut cache, &key, &dom, &styles, body, opts, &Mono, &NoImages,
+    );
+    assert_same_lines(&second, &fresh);
+}

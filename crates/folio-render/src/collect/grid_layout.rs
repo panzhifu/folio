@@ -38,7 +38,7 @@ impl<'a> Ctx<'a> {
                 return false;
             }
             if matches!(s.position, Positioning::Absolute | Positioning::Fixed) {
-                self.absolute.push((child, y));
+                self.collect_absolute(child, y);
                 return false;
             }
             true

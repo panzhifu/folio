@@ -145,6 +145,7 @@ fn layout_inner(
         style_hash: hashes.as_deref(),
         floats: Vec::new(),
         absolute: Vec::new(),
+        abs_frame: crate::collect::abs_frame_initial(options.width, options.page_height),
         collapse_top_in: None,
         stack_seq: 0,
         caption_last: None,
@@ -253,7 +254,7 @@ fn layout_inner(
     // 按页高才落回页面底部。界面量不出内容区高（`page_height: None`）或竖排时
     // 退回章高 —— 那是这一格出现之前的唯一口径。
     if !options.light {
-        let bottom = ctx.place_absolutes(options.width, options.page_height, height);
+        let bottom = ctx.place_absolutes(height);
         // 绝对定位不撑开**祖先**的高，但它进**滚动溢出**：滚动档的章高就是滚动链上的
         // 那一段，不算上它，页面底部的出版社/页脚就会压到下一章的字上（《未来简史》
         // 扉页真机）。分页档封顶在页盒高，正常页内的绝对盒不会因此多切一页；

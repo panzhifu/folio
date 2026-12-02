@@ -1,7 +1,10 @@
 //! 收集与摆放：行内子树展平成段文本 + piece 表；块级顺序、兄弟外边距、缩进与对齐。
 //! 从 `layout` 切出来只为一个文件能一次读完；条目 `pub(super)` 只对 `layout` 内部开放。
 
-mod absolutes;
+pub(crate) mod absolutes;
+mod floats;
+use absolutes::AbsAnchor;
+pub(crate) use absolutes::abs_frame_initial;
 mod atoms;
 mod columns_layout;
 mod combine;
@@ -101,10 +104,11 @@ pub(super) struct Ctx<'a> {
     /// 的参数已经全是数了。浮动盒进出的唯一地方是 `children`（摆一个进去）与
     /// 浮动盒自己的内容（`std::mem::take` 走完再换回来）。
     pub(super) floats: Vec<PlacedFloat>,
-    /// 脱流的绝对定位盒（`position: absolute` / `fixed`）与它**不脱流时的起点** `y`。
-    /// 它们在 `children` 里被跳过、
-    /// 只收在这里，等整章的 `height` 定下来再摆 —— `top` / `bottom` 的百分比基准是包含块高。
-    pub(super) absolute: Vec<(NodeId, f32)>,
+    /// 脱流的绝对定位盒：节点、不脱流时的起点 y、以及解析 left/top 百分比用的包含块。
+    /// 它们在 `children` 里被跳过、只收在这里，等整章 `height` 定下来再摆。
+    pub(super) absolute: Vec<AbsAnchor>,
+    /// 当前最近的已定位祖先（相对/绝对/固定）的包含块；初始为章盒。
+    pub(super) abs_frame: absolutes::AbsFrame,
     /// 首子 top margin 折叠：父块 children() 已经为即将排的这一块付过的折叠后上边距。
     /// `block()` 入口 `.take()` 消费，递归传进子块的 children()；None = 不可折叠。
     pub(super) collapse_top_in: Option<f32>,
@@ -518,7 +522,7 @@ impl<'a> Ctx<'a> {
             // 绝对定位：脱流，收起来等整章排完再摆。**排在行内判断之前** ——
             // `<span style="position:absolute">` 也是脱流的，不能当行内内容攒进段落。
             if matches!(style.position, Positioning::Absolute | Positioning::Fixed) {
-                self.absolute.push((child, cursor));
+                self.collect_absolute(child, cursor);
                 continue;
             }
             // 音频行虽然 UA 默认标成 inline，但它要进块表（audio_row::register），
@@ -676,92 +680,6 @@ impl<'a> Ctx<'a> {
             );
         }
         cursor - y
-    }
-
-    /// 旁边有哪些浮动盒、以及这一块摆在哪儿 → 缓存键里那一格。见 [`BlockKey::floats`]。
-    ///
-    /// 全部按**相对**这一块的偏移折：键因此与平移无关，块被搬到别的 `(x, y)` 上照样
-    /// 命中（两栏对开就靠这一点），而让宽几何本身也只由相对位置决定。
-    fn float_key(&self, x: f32, y: f32) -> u64 {
-        if self.floats.is_empty() {
-            return 0;
-        }
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        for f in &self.floats {
-            super::key::quantize_px(f.x - x).hash(&mut h);
-            super::key::quantize_px(f.y - y).hash(&mut h);
-            super::key::quantize_px(f.width).hash(&mut h);
-            super::key::quantize_px(f.height).hash(&mut h);
-            f.right.hash(&mut h);
-        }
-        h.finish()
-    }
-
-    /// 行带 `[top, top + band)` 上，被已摆出的浮动盒占掉的 `(左, 右)` 两段宽 ——
-    /// 相对这一块的内容盒 `[x, x + width]` 计，所以调用方拿到的是「这一行少多少可写」。
-    fn float_insets(&self, x: f32, width: f32, top: f32, band: f32) -> (f32, f32) {
-        let mut left = 0.0f32;
-        let mut right = 0.0f32;
-        for f in &self.floats {
-            if !f.overlaps(top, band) {
-                continue;
-            }
-            if f.right {
-                right = right.max((x + width - f.x).max(0.0));
-            } else {
-                left = left.max((f.x + f.width - x).max(0.0));
-            }
-        }
-        // 两道屏障从两头挤到相遇时不夹到负：`avail` 那一侧另有 `.max(1.0)` 兜底，
-        // 这里只保证「让出去的宽不超过这一块的宽」。
-        (left.min(width), right.min(width))
-    }
-
-    /// 一段落点 `(x, y)` 的正文，逐行的 `(左, 右)` 让宽表。没有浮动盒时给 `None` ——
-    /// 那是正文的常态，此时折行照旧吃定宽，一次查表都不付。
-    ///
-    /// 表的长度由**浮动盒的下缘**决定：越过它每一行都不再让位，越界查表给 `(0, 0)`。
-    ///
-    /// 为什么按「第几行 × 名义行高」估而不是按真实行顶：真实行顶要等摆放那一趟才知道，
-    /// 而摆放必须先有宽度 —— 两趟之间不能来回问。于是计划那一趟按名义行高定档，摆放照
-    /// 计划里的数走。纯正文段落两者相等；行里夹了大字号（标题、上标）时会差不到一档，
-    /// 症状是压着图下缘的那一行多让或少让一行，是有界的近似，不是漂移。
-    fn float_bands(&self, x: f32, y: f32, width: f32, line_px: f32) -> Option<Vec<(f32, f32)>> {
-        if self.floats.is_empty() {
-            return None;
-        }
-        let lowest = self.floats.iter().fold(y, |acc, f| acc.max(f.bottom()));
-        let rows = (((lowest - y) / line_px).ceil() as usize) + 2;
-        Some(
-            (0..rows)
-                .map(|k| self.float_insets(x, width, y + k as f32 * line_px, line_px))
-                .collect(),
-        )
-    }
-
-    /// `clear` 要把这一块推到多低：受影响那一侧所有浮动盒下缘的最大值。
-    ///
-    /// 左右分别算，不是都按 `both` 处理：`clear: right` 写在「左边还有空」的段上，
-    /// 折成 `both` 会白白多挪一段。
-    /// 这一侧浮动盒的下缘 —— **`None` = 这一句 `clear` 没有东西可让**。
-    ///
-    /// 返回 `Option` 而不是「没有就给 0」：调用点要的是「把游标推到那下面」，
-    /// 而负的相邻外边距现在能把游标推到容器顶之上（<0），那时 0 不是「没有净空」
-    /// 而是「净空到 0」，会把刚折叠出来的负数整个抹平。
-    fn clear_bottom(&self, clear: Clear) -> Option<f32> {
-        if clear == Clear::None {
-            return None;
-        }
-        self.floats
-            .iter()
-            .filter(|f| match clear {
-                Clear::Left => !f.right,
-                Clear::Right => f.right,
-                _ => true,
-            })
-            .map(|f| f.bottom())
-            .reduce(f32::max)
     }
 
     /// 浮动块的**边框盒宽**（外边距由调用方加，因为让位的那一圈是外边距盒）。
@@ -1207,8 +1125,18 @@ impl<'a> Ctx<'a> {
         let lines_start = self.lines.len();
         let blocks_start = self.blocks.len();
         let floats_start = self.floats.len();
+        let absolutes_start = self.absolute.len();
         let height = self.block_uncached(node, x, y, width, basis, cb_h, collapse_top);
-        self.stash_block(key, lines_start, blocks_start, floats_start, x, y, height);
+        self.stash_block(
+            key,
+            lines_start,
+            blocks_start,
+            floats_start,
+            absolutes_start,
+            x,
+            y,
+            height,
+        );
         height
     }
 
@@ -1292,7 +1220,7 @@ impl<'a> Ctx<'a> {
             width: width.to_bits(),
             basis: basis.to_bits(),
             cb_h: cb_h.map(|h| h.to_bits()),
-            floats: self.float_key(x, y),
+            floats: super::cache::float_key(&self.floats, x, y),
             first_child_top: collapse_top.map(|gap| gap.to_bits()),
         })
     }
@@ -1326,6 +1254,12 @@ impl<'a> Ctx<'a> {
             f.y += y;
             f
         }));
+        // 绝对盒和浮动一样要搬回来：命中时 children() 不跑，漏了它们就不画了。
+        self.absolute
+            .extend(entry.absolutes.into_iter().map(|mut a| {
+                a.static_y += y;
+                a
+            }));
         Some(height)
     }
 
@@ -1340,6 +1274,7 @@ impl<'a> Ctx<'a> {
         lines_start: usize,
         blocks_start: usize,
         floats_start: usize,
+        absolutes_start: usize,
         x: f32,
         y: f32,
         height: f32,
@@ -1377,6 +1312,10 @@ impl<'a> Ctx<'a> {
                 moved
             })
             .collect();
+        let absolutes: Vec<AbsAnchor> = self.absolute[absolutes_start..]
+            .iter()
+            .map(|a| a.shifted(-y))
+            .collect();
         cache.put(
             key,
             CachedBlock {
@@ -1384,6 +1323,7 @@ impl<'a> Ctx<'a> {
                 blocks,
                 height,
                 floats,
+                absolutes,
             },
         );
     }
@@ -1496,6 +1436,13 @@ impl<'a> Ctx<'a> {
         } else {
             None
         };
+        let saved_frame = self.push_positioned_frame(
+            !matches!(style.position, Positioning::Static),
+            x + bl,
+            y + bt,
+            content_width,
+            child_h.unwrap_or(0.0),
+        );
         let inner = if self.has_block_children(node) {
             self.children(node, x + pl, y + pt, content_width, child_h)
         } else {
@@ -1516,10 +1463,12 @@ impl<'a> Ctx<'a> {
                 style,
             )
         };
-        self.close_block(
+        let result = self.close_block(
             index,
             pt + Self::used_content_height(style, inner, pt + pb, cb_h) + pb,
-        )
+        );
+        self.pop_positioned_frame(saved_frame);
+        result
     }
 
     /// 一张块级图（[`picture_src`] 认的那一族）的**显示尺寸**：作者 CSS 的宽高、出血与

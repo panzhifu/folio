@@ -55,6 +55,23 @@ pub(super) struct BlockKey {
     pub(super) first_child_top: Option<u32>,
 }
 
+/// 浮动盒相对这一块落点的键：与平移无关，块搬到别处照样命中（两栏对开靠这一点）。
+pub(super) fn float_key(floats: &[crate::collect::PlacedFloat], x: f32, y: f32) -> u64 {
+    if floats.is_empty() {
+        return 0;
+    }
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for f in floats {
+        super::key::quantize_px(f.x - x).hash(&mut h);
+        super::key::quantize_px(f.y - y).hash(&mut h);
+        super::key::quantize_px(f.width).hash(&mut h);
+        super::key::quantize_px(f.height).hash(&mut h);
+        f.right.hash(&mut h);
+    }
+    h.finish()
+}
+
 /// 一块排好后的产物，坐标**相对该块边框盒左上角**（复用时要平移到新位置）。
 ///
 /// `lines` 的区间在 `blocks` 里是相对上面这张 `lines` 表的（0 起）—— 复用时要整体
@@ -68,6 +85,8 @@ pub(super) struct CachedBlock {
     pub(super) blocks: Vec<BlockBox>,
     pub(super) height: f32,
     pub(super) floats: Vec<crate::collect::PlacedFloat>,
+    /// 这一块子树收起来的绝对盒：命中时 `children()` 不跑，得和浮动一样搬回来。
+    pub(super) absolutes: Vec<crate::collect::absolutes::AbsAnchor>,
 }
 
 /// 块级排版缓存。对应 KOReader 的 `_renderedBlockCache`。
@@ -190,6 +209,7 @@ impl BlockCache {
             blocks: entry.blocks.clone(),
             height: entry.height,
             floats: entry.floats.clone(),
+            absolutes: entry.absolutes.clone(),
         })?;
         if self.cap.is_some() {
             self.touch(key);
