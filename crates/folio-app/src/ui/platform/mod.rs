@@ -571,27 +571,16 @@ pub(crate) fn boot(cx: &mut App, resolved: Resolved) {
                     None
                 }
             };
-            // 缺失或暂不可读的书源只报告，进度与批注仍属于读者。
-            match store.unavailable_sources() {
-                Ok(unavailable) if !unavailable.is_empty() => {
-                    tracing::warn!(
-                        "boot: {} 本书的源文件不可用，已保留数据：{unavailable:?}",
-                        unavailable.len()
-                    );
-                }
-                Ok(_) => {}
-                Err(err) => tracing::warn!("boot: 检查书源失败：{err:#}"),
-            }
             crate::ui::services::app_store::install(store, cx)
         }
         Err(err) => report("boot", &err),
     }
 
     // 常驻资源（导入作业池 + 监听 + 传书）收拢到一个进程级句柄里；书库句柄也交过去，
-    // 好让关停时「作业池先于库连接销毁」。
+    // 好让关停时「作业池先于库连接销毁」。作业池要在首屏之前装好。
     crate::ui::services::resident::install(cx);
-    // 网盘凭据的轮换落盘（后台线程续期 → 通道 → 主线程写回 config）。
-    crate::ui::services::cloud_auth::install(cx);
+    // 非首屏维护不在 boot 同步跑：清半成品、封面补齐、云盘凭据轮换与来源对账都等首帧后。
+    // 作业池与窗口必须先装好，否则这些后台任务既没有去处，也会延长 splash 的显示时间。
     // 诊断 dump（§5.8）：`FOLIO_DUMP=1` 时把生效配置 + 库版本 + 队列长度打一份。
     if folio_core::infra::diagnostics::enabled() {
         let provenance = ConfigHolder::provenance(cx);
@@ -607,20 +596,11 @@ pub(crate) fn boot(cx: &mut App, resolved: Resolved) {
             )),
         );
     }
-    // 清掉上次崩溃留在书库目录里的 `.part` 半成品（§1.3 末条）。
-    crate::ui::services::library::sweep_partials(cx);
-    // 老副本改名的那一趟：投进 Cleanup 档，不等它、也不在界面线程上算哈希。
-    // 封面补齐：升级把 books.cover 那个 BLOB 删了之后，老行的封面得从书文件里重抽一次。
-    crate::ui::services::library::schedule_cover_backfill(cx);
-
     // 还没有窗口，浅深只能问平台。这一趟只求「先有个能看的配色」：窗口一开，
     // `AppShell::render` 每帧按窗口自己的浅深判该不该重涂，系统翻面也有那条订阅接住。
     theme::apply(&ConfigHolder::appearance(cx), None, cx);
 
-    // 监听是后台能力：配置开着就随启动起，活过任何一屏。
-    crate::ui::services::watch::sync_from_config(cx);
-    crate::ui::services::source_updates::start(cx);
-
+    // 监听与来源对账首帧后再起；watch 统一负责调用 source_updates::start，避免重入。
     open_main_window(cx);
     cx.activate(true);
 }
@@ -644,12 +624,30 @@ fn open_main_window(cx: &mut App) {
             host::install_stealth(cx);
             crate::ui::services::stealth::install(window.window_handle(), cx);
             let shell = cx.new(|cx| AppShell::boot(window, cx));
-            cx.new(|cx| Root::new(shell, window, cx))
+            let root = cx.new(|cx| Root::new(shell, window, cx));
+            window.on_next_frame(|_, cx| {
+                crate::ui::services::startup_perf::note_since_start("window.first_frame");
+                schedule_startup_maintenance(cx);
+            });
+            root
         },
     ) {
         Ok(_handle) => tracing::info!("open_main_window: 窗口已打开"),
         Err(err) => tracing::error!("open_main_window: 打开失败：{err:#}"),
     }
+}
+
+/// 首帧后才跑的启动维护。splash 等的是 native ready；这些活不该算在冷启动里。
+#[cfg(mobile)]
+fn schedule_startup_maintenance(cx: &mut App) {
+    if let Some(store) = crate::ui::services::app_store::handle(cx) {
+        crate::ui::services::library::report_unavailable_sources(&store);
+    }
+    crate::ui::services::library::sweep_partials(cx);
+    crate::ui::services::library::schedule_cover_backfill(cx);
+    crate::ui::services::cloud_auth::install(cx);
+    // watch 内部会起 source_updates；这里只保留一个入口。
+    crate::ui::services::watch::sync_from_config(cx);
 }
 
 // ── 设备名 ────────────────────────────────────────────────────────────────────

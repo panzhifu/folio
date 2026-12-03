@@ -15,12 +15,14 @@ use folio_core::infra::logging::BoxedLayer;
 /// 由 `android-activity` 在专用原生线程调用。
 #[unsafe(no_mangle)]
 fn android_main(app: android_activity::AndroidApp) {
+    let process_start = crate::ui::services::startup_perf::process_start();
     // 安装 logcat
     install_logcat_logger();
     //　logcat　panic
     jni::install_panic_hook();
     log::info!("android_main: entered");
     let _platform = jni::init_platform(&app);
+    crate::ui::services::startup_perf::note_duration("platform.init", process_start);
     super::android_speech::install();
     log::info!("android_main: platform initialised");
     // 应用专属内部目录（`/data/user/0/<包名>/files`）：属主是本应用，
@@ -48,6 +50,7 @@ fn android_main(app: android_activity::AndroidApp) {
         return;
     }
     let (resolved, log_err) = folio_core::infra::logging::init_from_config(logcat_layer());
+    crate::ui::services::startup_perf::note_duration("config.ready", process_start);
     // 配置到手，logcat 那层的 target 过滤也就有了它要的那一档：folio 自己的按
     // `logging.level` 放行，依赖库固定 WARN 以上（判据收在 core 的 `is_own_target` /
     // `DEPS_LEVEL`，与 tracing 那层同一份口径）。装之前是默认的 Info，够启动那几行用。
@@ -81,10 +84,12 @@ fn android_main(app: android_activity::AndroidApp) {
         // lucide svg —— 名单见 platform::icons。
         .with_assets(super::icons::FolioAssets)
         .run(move |cx: &mut App| {
+            crate::ui::services::startup_perf::note_since_start("app.run.callback");
             tracing::info!("android_main: run callback — booting the app shell");
             // 启用灰度抗锯齿像素渲染
             cx.set_text_rendering_mode(Grayscale);
             super::boot(cx, resolved);
+            crate::ui::services::startup_perf::note_since_start("boot.done");
         });
 
     // `run` 返回 = activity 即将结束、`App` 已 drop（它的 `AppStore` 句柄也放了）。

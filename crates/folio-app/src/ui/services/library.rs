@@ -31,6 +31,20 @@ pub fn suggested_dir() -> PathBuf {
     folio_core::infra::paths::books_dir()
 }
 
+/// 把启动阶段发现的不可用书源记进日志。只报告，不删任何读者数据。
+pub fn report_unavailable_sources(store: &Store) {
+    match store.unavailable_sources() {
+        Ok(unavailable) if !unavailable.is_empty() => {
+            tracing::warn!(
+                "boot: {} 本书的源文件不可用，已保留数据：{unavailable:?}",
+                unavailable.len()
+            );
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!("boot: 检查书源失败：{err:#}"),
+    }
+}
+
 /// 启动时清掉书库目录里上次崩溃留下的半成品。
 ///
 /// 两档：`.part`（暂存区里没写完的字节）与**没人认领的哈希名副本**（改名进书库根之后、

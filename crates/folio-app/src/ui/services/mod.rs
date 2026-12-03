@@ -32,6 +32,7 @@ pub mod routing;
 pub mod source_updates;
 pub mod speech;
 pub mod speech_remote;
+pub mod startup_perf;
 pub mod stealth;
 pub mod storage;
 pub mod sync;
