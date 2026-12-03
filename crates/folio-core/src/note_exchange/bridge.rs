@@ -80,6 +80,42 @@ pub fn cfi_to_anchor(chapter_xml: &str, chapter: u32, cfi_text: &str, quote: &st
     })
 }
 
+/// 从已打开的文档生成某个章内偏移的 CFI。读 OPF 的定位元数据要现取容器字节，
+/// 不落库、不驻留；任一环节读不到就给 `None`（不猜、不伪造 CFI）。
+pub fn cfi_for_document(
+    doc: &dyn folio_format::document::Document,
+    chapter: usize,
+    offset: usize,
+) -> Option<String> {
+    let flow = doc.flow()?;
+    let chapters = flow.chapters.get(chapter)?;
+    let spine_href = chapters.spine_href.as_str();
+    if spine_href.is_empty() {
+        return None;
+    }
+    let container = String::from_utf8(doc.resource_bytes("META-INF/container.xml")?).ok()?;
+    let opf_path = container_path(&container)?;
+    let opf_xml = String::from_utf8(doc.resource_bytes(&opf_path)?).ok()?;
+    let (step, idref) = spine_step_for_href(&opf_xml, &opf_path, spine_href)?;
+    let chapter_xml = doc.chapter_source(chapter).ok()?;
+    anchor_to_cfi(&chapter_xml, step, &idref, &folio_model::anchor::TextAnchor {
+        chapter: chapter as u32,
+        start: offset,
+        end: offset,
+        ..Default::default()
+    })
+}
+
+/// `META-INF/container.xml` 里第一个 `full-path="..."`（OPF 在容器里的位置）。
+fn container_path(xml: &str) -> Option<String> {
+    let at = xml.find("full-path")?;
+    let rest = &xml[at + "full-path".len()..];
+    let quote = rest.find(|c| c == '"' || c == '\'')?;
+    let rest = &rest[quote + 1..];
+    let end = rest.find(|c| c == '"' || c == '\'')?;
+    Some(rest[..end].to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{anchor_to_cfi, cfi_to_anchor, spine_step_for_href};
@@ -94,6 +130,14 @@ mod tests {
       <spine><itemref idref="nav"/><itemref idref="chap01"/></spine>
     </package>"#;
     const XHTML: &str = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p id='p1'>a🦀b中文</p></body></html>";
+
+    #[test]
+    fn container_xml_full_path_is_read_from_either_quote_style() {
+        let xml = r#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#;
+        assert_eq!(super::container_path(xml).as_deref(), Some("OEBPS/content.opf"));
+        let xml = "<container><rootfile full-path='EPUB/x.opf'/></container>";
+        assert_eq!(super::container_path(xml).as_deref(), Some("EPUB/x.opf"));
+    }
 
     #[test]
     fn spine_step_skips_filtered_nav_and_keeps_original_index() {
