@@ -64,6 +64,7 @@ pub mod notes;
 mod passphrases;
 mod reading;
 mod record_revisions;
+mod note_exchange;
 mod record_writes;
 mod restore;
 mod revisions;

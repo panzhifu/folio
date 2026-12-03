@@ -98,3 +98,56 @@ impl ExchangePackage {
         }
     }
 }
+
+/// 一条记录的导入判定：目标锚点（能定位时）+ 等级 + 给读者看的理由。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlannedRecord {
+    pub record_index: usize,
+    /// 记录种类：highlight / underline / bookmark 等。
+    pub kind: String,
+    /// exact / relocated / unresolved / duplicate / conflict。
+    pub level: String,
+    /// 能落库时带目标锚点；未定位/冲突为 `None`（原文仍在 exchange 包里保全）。
+    pub anchor: Option<crate::anchor::TextAnchor>,
+    pub reason: String,
+}
+
+/// 导入预览：一次批次的判定结果，确认前不改库。计数与逐条判定同源。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoteExchangePreview {
+    pub source_app: String,
+    pub source_book_id: String,
+    pub import_batch_id: String,
+    pub records: Vec<PlannedRecord>,
+    pub unsupported_count: usize,
+    pub exact: usize,
+    pub relocated: usize,
+    pub unresolved: usize,
+    pub duplicate: usize,
+    pub conflict: usize,
+}
+
+impl NoteExchangePreview {
+    /// 按逐条判定算汇总，避免计数与明细各写一遍漂移。
+    pub fn from_records(
+        source_app: String,
+        source_book_id: String,
+        import_batch_id: String,
+        unsupported_count: usize,
+        records: Vec<PlannedRecord>,
+    ) -> Self {
+        let count = |level: &str| records.iter().filter(|r| r.level == level).count();
+        Self {
+            source_app,
+            source_book_id,
+            import_batch_id,
+            exact: count("exact"),
+            relocated: count("relocated"),
+            unresolved: count("unresolved"),
+            duplicate: count("duplicate"),
+            conflict: count("conflict"),
+            records,
+            unsupported_count,
+        }
+    }
+}
