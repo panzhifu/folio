@@ -101,7 +101,6 @@ fn extracted_number(
 }
 
 /// 中文数字 / 阿拉伯 / 全角数字 / 明刻本省略式都能读。读不出回 `None`。
-///
 /// 表外字符不算（`〇〇一` 那种没登记的写法直接放弃这一枚的号），因为「哪些字符算数字」
 /// 是**语言**的事，写在规则表的 `numbering.digits` / `units` 两张表里，而不是问 Unicode 属性。
 pub(crate) fn parse_number(text: &str, rules: &CompiledRules) -> Option<usize> {
@@ -164,7 +163,6 @@ pub(crate) fn parse_number(text: &str, rules: &CompiledRules) -> Option<usize> {
 }
 
 /// 连续位数字按位值读：`一○`=10、`一一`=11、`一○五`=105、`二一`=21。
-///
 /// 要规则表显式开着这一档（`colophon_style`），因为「二一」在别的写法里可能是编号而不是
 /// 21。字符与各自的值都取自数据 —— 代码这里只有一条「乘十再加下一位」的算法。
 fn positional(chars: &[char], rules: &CompiledRules) -> Option<usize> {
@@ -179,12 +177,10 @@ fn positional(chars: &[char], rules: &CompiledRules) -> Option<usize> {
 }
 
 /// 标题 = **整行**（标记 + 它后面那句），只有超过上限时才切下来。
-///
 /// 两条理由合成这一格：读者在屏上看到的章标题就该是原文那一行；而
 /// `xhtml::from_plain_text` 会把 ATX 标题那一**整行**都渲染成标题，所以「存进章名的截了、
 /// 画出来的没截」是不一致 —— 真书上那 618 字一行会画成一条占满三屏的标题。因此切下来的
 /// 余下部分另起一行留在正文开头（加的是换行，可见文本不变，那条「不吃字」的门才还成立）。
-///
 /// 切点优先落在空白上（章回体写 `第X回　对句`，切在空格处最不难看），找不到空白才硬夹在
 /// 上限处。
 fn split_heading(line: &str, max: usize) -> (String, String) {
@@ -204,17 +200,13 @@ fn split_heading(line: &str, max: usize) -> (String, String) {
 }
 
 /// 丢掉头部那块目录页。返回剩下的命中。
-///
 /// 判据两条**都要**成立，缺一就会错杀：
-///
 /// - 相邻两枚之间正文 ≤ `toc_max_gap_chars`（目录行是一条挨一条的）；
 /// - 而且后一枚的号比前一枚大（号还在往前走）。
-///
 /// 第二条是这一刀的关键，也是只数间隔为什么会输的原因：目录页最后一行与正文第一章
 /// 之间常常**只隔一个空行**，间隔为 0 —— 单看间隔会把正文的第一章当成目录的最后一行
 /// 吃掉（实测这么错过：六条目录 + 六章正文，切出来五章）。加上「号必须前进」之后，
 /// 正文第一章那个回到 1 的号就是目录块的结束线。
-///
 /// 不带号的标记（楔子、番外）不参与第二条，退回收紧到只看间隔。
 fn drop_toc_page(hits: &[Hit], lines: &[&str], rules: &CompiledRules) -> Vec<Hit> {
     let gates = rules.gates();
@@ -240,7 +232,6 @@ fn drop_toc_page(hits: &[Hit], lines: &[&str], rules: &CompiledRules) -> Vec<Hit
 }
 
 /// 序号递增那一档：解得出号的命中必须比上一个已知号大，否则丢掉（那是正文里的引用）。
-///
 /// 容一次「同回两半」：`第X回` 里同一号连出两次且中间正文很少，是章回体某些版本的
 /// 「上/下」分半，不当假阳性。
 fn keep_monotonic(hits: &[Hit]) -> Vec<Hit> {
@@ -281,11 +272,9 @@ fn looks_chaptered(hits: &[Hit], lines: &[&str], rules: &CompiledRules) -> bool 
 }
 
 /// 按命中切章，并把每章的标记行写成 ATX 标题（`# `）。
-///
 /// 注入而不是删改：`xhtml::from_plain_text` 包装时会把 `#` 剥掉，所以可见文本一字不变；
 /// 标题超长那种「标记后粘着整段正文」另起一行，加的是空白，同样不动可见文本。
 /// 这两件事合起来就是那条「分章不许吃字」的门能断言相等的原因。
-///
 /// 第一个标记之前那一段（书名页、目录页、序言）仍然**留着**当一章 —— 目录那些行是
 /// 书里的字，不该被吞掉（吞了就断了上面那条不变量），只是它的章名要说出它是什么。
 fn cut(lines: &[&str], hits: &[Hit], fallback_title: &str, toc_dropped: bool) -> Vec<Chapter> {
@@ -338,7 +327,6 @@ pub(crate) struct BookInfo {
 }
 
 /// 只读头部那几十行，按规则表的别名表取书名 / 作者 / 简介。
-///
 /// **只看头部是有意的**：`作者：` 那一行长在文件开头，而整本去找就会把正文里那句
 /// 「他写道：作者：某某」当成书目 —— 那与「正文里提到第三章」是同一类假阳性。行数上限
 /// 在规则表里（`meta.head_lines`）：40 行够覆盖「书名 / 作者 / 简介 / 目录标题」这一组，
@@ -774,10 +762,21 @@ mod tests {
         assert_eq!(chapters[0].title, "书名", "回落时章名就是文件名主名");
     }
 
+    #[test]
+    fn synthetic_novels_split_with_continuous_numbering_and_lose_no_characters() {
+        let body: String = (1..=12).map(|n| format!("第{n}章 关门\u{0a}{}\u{0a}\u{0a}", "雪".repeat(900))).collect();
+        let chapters = split_with(&normalize(&body), "书名", &CompiledRules::builtin());
+        assert_eq!(chapters.len(), 12, "12 章都该分出来");
+        for n in 1..=12 {
+            assert!(chapters.iter().any(|c| c.title.contains(&format!("第{n}章"))), "第 {n} 章丢了");
+        }
+        let kept: String = chapters.iter().filter_map(|c| c.text.inline()).collect();
+        assert_eq!(kept.chars().filter(|c| *c == '雪').count(), 12 * 900, "正文一个字都不能丢");
+    }
+
     /// 真书那一遍：语料在 `tests/fixtures/local/txt/`（Project Gutenberg 公版全文，不在
     /// 仓库里），有就跑、没有就安静跳过。断言三条：**号连得起来**、**没有重号**、
     /// **一个字都不丢**。
-    ///
     /// 为什么这几条值得钉成门而不是打印出来看一眼：它们是「这本能不能看」的判据本身。
     /// 号断了就是递增校验把真章判成了引用，重号就是目录页没被跳干净，丢字就是切点动了正文。
     #[test]

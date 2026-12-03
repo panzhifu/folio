@@ -54,7 +54,7 @@
     "crates/folio-format/src/fb2.rs": 965,
     "crates/folio-format/src/mhtml.rs": 1432,
     "crates/folio-format/src/mobi.rs": 2772,
-    "crates/folio-format/src/novel/detect.rs": 909,
+    "crates/folio-format/src/novel/detect.rs": 908,
     "crates/folio-format/src/novel/rules.rs": 1058,
     "crates/folio-format/src/odt.rs": 1124,
     "crates/folio-format/src/pdf.rs": 3170,
