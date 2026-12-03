@@ -66,6 +66,8 @@
 //! 顶边在哪一像素），所以「上面放不下就翻到下面」这条规则能在宿主上直接钉死；渲染那一侧
 //! 只负责把 [`Slot`] 落成元素。
 
+mod cfi;
+
 use std::ops::Range;
 
 use folio_core::store::{ANNOTATION_COLORS, AnnotationStyle};
@@ -98,7 +100,6 @@ use crate::ui::services::l10n::tr;
 // ====================== 绘制件（由 paint.rs 的字形元素调用）======================
 
 /// 一屏里选中的全部绘制信息，元素局部坐标（逻辑像素）。
-///
 /// 由 `view.rs` 按「排版矩形 → 屏幕矩形」换算好整批传入；绘制与命中都不再碰排版层。
 #[derive(Default, Clone)]
 pub(in crate::ui::features::reader) struct SelectionVisual {
@@ -111,18 +112,15 @@ pub(in crate::ui::features::reader) struct SelectionVisual {
     /// 把手的颜色（主题的 selection 色）。
     pub color: Hsla,
     /// 高亮那一块另给一色的口子。**只有定版式那一族用它**。
-    ///
     /// 理由是两族的层级相反：可重排的高亮压在字形**之下**，实色不会吃掉笔画；定版式的
     /// 字在那张栅格出来的图里，高亮只能压在图**之上**，实色就把读者要选的那几个字糊掉了。
     /// 所以那一族递一个压过透明度的色，而把手仍用上面那个实色 —— 一条半透明的把手
     /// 在一页密密麻麻的字上根本找不着。
-    ///
     /// `None` = 与把手同色（可重排那一族的从前）。
     pub highlight_color: Option<Hsla>,
 }
 
 /// 高亮矩形：压在字形**之下**画，所以必须在字形之前调用。
-///
 /// `origin` 是字形元素在窗口里的原点 —— 传进来的矩形是元素局部坐标，跟字形与把手一样要
 /// 加上它：阅读视图不在窗口原点（Android 的系统栏 inset、桌面的侧栏）时，漏加这一个偏移，
 /// 高亮就会整片飘到文字上方。
@@ -1038,7 +1036,7 @@ const SWATCH_CHECK: f32 = 13.0;
 /// [`crate::ui::services::dictionary::available`]）。三处不一致的后果不是难看，是
 /// **摆一颗按下去只会报错的按钮**或者反过来 —— 明明查得出去却没有入口。
 fn action_cells(share: bool, ai: bool, dict: bool) -> f32 {
-    5.0 + share as u8 as f32 + ai as u8 as f32 + dict as u8 as f32
+    6.0 + share as u8 as f32 + ai as u8 as f32 + dict as u8 as f32
 }
 
 /// 整块菜单占的高（含尾巴）：摆位与「放不下就翻面」都按这个数算。
@@ -1265,6 +1263,7 @@ impl ReaderSession {
                     |r, window, cx| r.share_selection(window, cx),
                 )
             }))
+            .child(action_cell("selection-copy-cfi", IconName::Link2, tr(cx, "reader.sel_copy_cfi"), foreground, hover, reader.clone(), |r, _, cx| r.copy_cfi(cx)))
             .child(action_cell(
                 "selection-cancel",
                 IconName::X,
@@ -1701,10 +1700,10 @@ mod tests {
                 );
             }
         }
-        assert_eq!(card_width(true, false, false), mark_row_width());
+        assert_eq!(card_width(false, false, false), mark_row_width());
         assert!(
-            card_width(true, false, true) > mark_row_width(),
-            "七格时动作条更宽"
+            card_width(true, false, false) > mark_row_width(),
+            "加了分享那一格时动作条更宽"
         );
         assert!(
             card_width(false, false, false)

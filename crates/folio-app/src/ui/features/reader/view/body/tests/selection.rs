@@ -357,3 +357,22 @@ fn the_selection_band_is_no_taller_than_the_text(cx: &mut TestAppContext) {
         "画出来的选区高该是字墨高 {ink}，实得 {caret_height}"
     );
 }
+
+/// 复制 CFI：无 OPF 的合成书走安静降级——不写剪贴板、不崩、菜单收起。
+/// 真 EPUB 的 CFI 往返由 core 的桥接测试覆盖；这里只守 UI 动作不污染用户剪贴板。
+#[gpui_kit::test]
+fn copy_cfi_on_a_book_without_opf_keeps_the_clipboard(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (view, handle) = open(cx, &flow(), "markdown", prefs(16.0), Locator::start(), 460.0);
+    drag_select(cx, &view, handle);
+    settle(cx, handle);
+    cx.update_window(handle, |_, _, cx| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("原内容".to_string()));
+    })
+    .unwrap();
+    view.update(cx, |v, cx| v.copy_cfi(cx));
+    let clipboard = cx
+        .update(|cx| cx.read_from_clipboard().map(|item| item.text()))
+        .unwrap();
+    assert_eq!(clipboard.as_deref(), Some("原内容"), "无 OPF 不该覆盖剪贴板");
+}

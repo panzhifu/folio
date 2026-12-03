@@ -182,6 +182,7 @@ mode_spread = "Two pages"
 mode_single = "Single page"
 # Selection menu bar (M6/M7): icon-only action bar plus a colour capsule, in place.
 sel_copy = "Copy"
+sel_copy_cfi = "Copy CFI"
 sel_highlight = "Highlight"
 # 挑中的正是留在书上的那一条时，同一格换成「取消划线」（另有一行五色可换）。
 sel_unhighlight = "Remove"

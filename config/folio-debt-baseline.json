@@ -7,7 +7,7 @@
     "crates/folio-app/src/ui/features/opds/view.rs": 1120,
     "crates/folio-app/src/ui/features/reader/components/image_viewer.rs": 1991,
     "crates/folio-app/src/ui/features/reader/components/reading_sheet.rs": 1802,
-    "crates/folio-app/src/ui/features/reader/components/selection.rs": 1922,
+    "crates/folio-app/src/ui/features/reader/components/selection.rs": 1921,
     "crates/folio-app/src/ui/features/reader/components/toc_panel.rs": 2674,
     "crates/folio-app/src/ui/features/reader/model/chapter_layout.rs": 1955,
     "crates/folio-app/src/ui/features/reader/model/chapter_layout/tests.rs": 2104,

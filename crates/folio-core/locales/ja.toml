@@ -164,6 +164,7 @@ mode_spread = "見開き"
 mode_single = "1ページ"
 # 選択メニューバー（M6/M7）：アイコンだけの動作バーと色のカプセルをその場に重ねる。
 sel_copy = "コピー"
+sel_copy_cfi = "CFI をコピー"
 sel_highlight = "線引き"
 # 引いた線そのものを選び返したとき、同じマスが「線消し」に替わる（他に五色の行が出る）。
 sel_unhighlight = "線消し"
