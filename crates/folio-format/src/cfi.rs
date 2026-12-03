@@ -82,6 +82,91 @@ fn parse_steps(path: &str) -> Option<Vec<Step>> {
     (!out.is_empty()).then_some(out)
 }
 
+/// 章内可见字符偏移 → CFI 的节点步 + UTF-16 文本偏移。
+/// 节点步走 Folio DOM 的子节点序号（CFI 元素步为偶数 = 2×1-based 序号），
+/// 并从路径上的元素 id 属性取 assertion。body 是章节根，不计入节点步。
+pub fn anchor_to_cfi(
+    dom: &crate::dom::Dom,
+    map: &crate::text_map::TextMap,
+    body: crate::dom::NodeId,
+    spine_step: u32,
+    spine_idref: &str,
+    offset: usize,
+) -> Option<Cfi> {
+    let node = map.node_at(offset)?;
+    let node_range = map.node_chars(node)?;
+    let in_node = offset - node_range.start;
+    // 从文本节点往上走到 body，逐层记它在父节点 children 里的 1-based 序号。
+    let mut steps_rev: Vec<Step> = Vec::new();
+    let mut current = node;
+    while current != body {
+        let parent = dom.get(current).parent?;
+        let index = dom.get(parent).children.iter().position(|id| *id == current)?;
+        let node = dom.get(current);
+        let assertion = node
+            .attrs
+            .iter()
+            .find(|(k, _)| k == "id")
+            .map(|(_, v)| v.clone());
+        steps_rev.push(Step {
+            index: ((index + 1) * 2) as u32,
+            assertion,
+        });
+        current = parent;
+    }
+    let node_steps: Vec<Step> = steps_rev.into_iter().rev().collect();
+    let text_offset = chars_to_utf16(&dom.get(node).text, in_node)?;
+    let raw = format!(
+        "epubcfi(/{}[{}]!/{}:{})",
+        spine_step,
+        spine_idref,
+        node_steps
+            .iter()
+            .map(|s| match &s.assertion {
+                Some(id) => format!("{}[{}]", s.index, id),
+                None => s.index.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("/"),
+        text_offset
+    );
+    Some(Cfi {
+        spine: vec![Step {
+            index: spine_step,
+            assertion: Some(spine_idref.into()),
+        }],
+        node: node_steps,
+        text_offset: Some(text_offset),
+        raw,
+    })
+}
+
+/// CFI → 章内可见字符偏移。节点步按 children 序号走，id assertion 用来校验
+/// 节点仍是作者当时指的那一个；assertion 不符或对不上给 `None`（不猜、不降章首）。
+pub fn cfi_to_anchor(
+    dom: &crate::dom::Dom,
+    map: &crate::text_map::TextMap,
+    body: crate::dom::NodeId,
+    cfi: &Cfi,
+) -> Option<usize> {
+    let mut current = body;
+    for step in &cfi.node {
+        let child_index = step.index.checked_div(2)?.checked_sub(1)? as usize;
+        let child = *dom.get(current).children.get(child_index)?;
+        if let Some(id) = &step.assertion {
+            let actual = dom.get(child).attrs.iter().find(|(k, _)| k == "id").map(|(_, v)| v);
+            if actual != Some(id) {
+                return None;
+            }
+        }
+        current = child;
+    }
+    let range = map.node_chars(current)?;
+    let units = cfi.text_offset.unwrap_or(0);
+    let in_node = utf16_to_chars(&dom.get(current).text, units)?;
+    Some(range.start + in_node)
+}
+
 /// Unicode 标量偏移 → UTF-16 码元偏移。Folio 内部按标量计，CFI 按码元计；
 /// 非 BMP 字符（emoji、扩展汉字）占两个码元，必须逐字符累加而不是按字节猜。
 pub fn chars_to_utf16(text: &str, chars: usize) -> Option<u32> {
@@ -124,6 +209,23 @@ mod tests {
         assert_eq!(cfi.node.len(), 3);
         assert_eq!(cfi.node[0].assertion.as_deref(), Some("body01"));
         assert_eq!(cfi.text_offset, Some(10));
+    }
+
+    #[test]
+    fn anchor_cfi_roundtrip_through_a_synthetic_dom() {
+        use crate::dom::{Dom, NodeKind};
+        use crate::text_map::TextMap;
+        let dom = Dom::parse("<html><body><p id=\"p1\">a🦀b中文</p></body></html>".as_bytes());
+        let body = (0..dom.nodes.len())
+            .find(|id| dom.get(*id as u32).tag.as_ref().is_some_and(|t| t.local.as_str() == "body"))
+            .unwrap() as crate::dom::NodeId;
+        let map = TextMap::build(&dom, body);
+        // offset 3 = 第 3 个可见字符（🦀 算 1 个标量，UTF-16 里算 2）
+        let cfi = super::anchor_to_cfi(&dom, &map, body, 8, "chap01", 3).unwrap();
+        assert!(cfi.text_offset.is_some());
+        let back = super::cfi_to_anchor(&dom, &map, body, &cfi).unwrap();
+        assert_eq!(back, 3, "CFI 往返应回到同一字符偏移");
+        assert!(parse(&cfi.raw).is_some(), "生成的 CFI 应能被自己解析");
     }
 
     #[test]
