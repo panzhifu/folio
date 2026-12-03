@@ -5,7 +5,8 @@
 use super::{author, style, tag};
 use crate::css::computed::{
     BackgroundAxis, BackgroundEdge, BorderStyle, BreakWhen, ColumnFill, ColumnSpan, Cursor,
-    FontKerning, FontSmoothing, FontStretch, Hyphens, Length, TextCombine, TextRendering,
+    FontKerning, FontSmoothing, FontStretch, FontVariantCaps, Hyphens, Length, TextCombine,
+    TextRendering,
 };
 
 /// `ch` / `q` 单位：`ch` 留成倍数交给排版期按 `"0"` 字形解析，`q` 是 1/4 mm 精确折算。
@@ -85,8 +86,8 @@ fn ms_hyphens_prefix_is_the_same_declaration() {
     }
 }
 
-/// `font-stretch` 九档关键字与百分比都按宽度档落字段；百分比按 CSS 边界就近折；
-/// 继承，越界整条作废。连续可变轴仍不在这一档表达。
+/// `font-stretch` 九档关键字与百分比按 CSS 边界就近折档（静态选面），
+/// 百分比另留原始值供可变 wdth 轴；继承，越界整条作废。
 #[test]
 fn font_stretch_keywords_and_percentages_are_recognised() {
     let page = author(
@@ -102,6 +103,12 @@ fn font_stretch_keywords_and_percentages_are_recognised() {
         FontStretch::SemiExpanded,
         "125% 正落在 semi-expanded 的下边界"
     );
+    assert_eq!(
+        style(&page, tag(&page, "b")).font_width.map(f32::from_bits),
+        Some(125.0),
+        "连续值单独留档供可变 wdth 轴"
+    );
+    assert_eq!(style(&page, tag(&page, "p")).font_width, None, "关键字不设连续值");
     assert_eq!(page.styled.ignored, 0);
 
     let normal = author("<p>x</p>", "p { font-stretch: 100% }");
@@ -528,7 +535,7 @@ fn font_variant_shorthand_covers_caps_ligatures_numeric_and_east_asian() {
              font-variant: small-caps tabular-nums no-common-ligatures jis78 full-width }",
     );
     let computed = style(&page, tag(&page, "p"));
-    assert!(computed.small_caps);
+    assert_eq!(computed.font_variant_caps, FontVariantCaps::SmallCaps);
     let features = computed.shaping_features();
     fn has(features: &[(String, u32)], tag: &str, value: u32) -> bool {
         features
@@ -551,7 +558,7 @@ fn font_variant_shorthand_covers_caps_ligatures_numeric_and_east_asian() {
         "p { font-variant: small-caps tabular-nums } i { font-variant: normal }",
     );
     let italic = style(&page, tag(&page, "i"));
-    assert!(!italic.small_caps);
+    assert_eq!(italic.font_variant_caps, FontVariantCaps::Normal);
     assert!(
         italic
             .shaping_features()
@@ -568,21 +575,32 @@ fn font_variant_shorthand_covers_caps_ligatures_numeric_and_east_asian() {
     assert!(has(&features, "calt", 0), "{features:?}");
     assert!(has(&features, "tnum", 0), "{features:?}");
 
-    // `all-small-caps` 与 `small-caps` 共用同一档近似；`petite-caps` 尚未兑现。
+    // caps 五档都落地；all-small-caps 与 small-caps 共用近似族，petite 档倍率更小。
     let page = author("<p>x</p>", "p { font-variant: all-small-caps }");
-    assert!(style(&page, tag(&page, "p")).small_caps);
+    assert_eq!(
+        style(&page, tag(&page, "p")).font_variant_caps,
+        FontVariantCaps::AllSmallCaps
+    );
     assert_eq!(page.styled.ignored, 0);
     let page = author("<p>x</p>", "p { font-variant: petite-caps }");
-    assert_eq!(page.styled.ignored, 1);
+    assert_eq!(
+        style(&page, tag(&page, "p")).font_variant_caps,
+        FontVariantCaps::PetiteCaps
+    );
+    assert_eq!(page.styled.ignored, 0);
 
-    // 同族同组写两个、或用了排版层兑现不了的 caps 档，都整条作废。
+    // 同族同组写两个仍整条作废；其余 caps 档各自单独成值。
     let bad = author(
         "<p>x</p>",
         "p { font-variant: common-ligatures no-common-ligatures }",
     );
     assert_eq!(bad.styled.ignored, 1);
-    let bad = author("<p>x</p>", "p { font-variant: all-petite-caps }");
-    assert_eq!(bad.styled.ignored, 1);
+    let page = author("<p>x</p>", "p { font-variant: all-petite-caps }");
+    assert_eq!(
+        style(&page, tag(&page, "p")).font_variant_caps,
+        FontVariantCaps::AllPetiteCaps
+    );
+    assert_eq!(page.styled.ignored, 0);
 }
 
 /// `list-style-position` 两档进样式、可继承；简写里的位置词也接住。

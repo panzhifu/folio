@@ -198,6 +198,11 @@ impl ReaderSession {
         cx: &App,
         at: Point<Pixels>,
     ) -> Option<(usize, Range<usize>, i64)> {
+        // 便签图标有独立命中区：它画在行盒之内、却可能压在别的字或下一行上，
+        // 走下面那套「行盒 + 划线矩形」判据会点空。先查图标矩形，命中就直接带回那条批注。
+        if let Some(hit) = self.note_hit_at(at) {
+            return Some((hit.chapter, hit.range, hit.id));
+        }
         if let Some(book) = self.fixed() {
             return self.fixed_annotation_at(book, at);
         }

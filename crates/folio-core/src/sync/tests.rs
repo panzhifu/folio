@@ -295,6 +295,29 @@ fn a_snapshot_round_trips_through_json() {
     assert!(bytes.len() < 4096);
 }
 
+/// v2 关系字段是 additive hint：新快照往返保留，旧快照（没有这些字段）照常读出空表。
+#[test]
+fn v2_relation_hints_are_additive_to_the_v1_snapshot() {
+    use folio_model::sync::{BundleFileHint, LogicalBookHint, ResourceBundleHint, RevisionHint};
+    let mut snapshot = Snapshot::new("dev", 10);
+    snapshot.logical_books.insert("uuid-1".into(), LogicalBookHint {
+        revisions: vec![RevisionHint {
+            content_hash: "hash-1".into(), rev_no: 2, index_generation: 3,
+            resource_hash: Some("res-1".into()), updated_at: 10,
+        }],
+    });
+    snapshot.resource_bundles.insert("uuid-1:hash-1".into(), ResourceBundleHint {
+        book_uuid: "uuid-1".into(), main_hash: "hash-1".into(), resource_hash: "res-1".into(),
+        files: vec![BundleFileHint { path: "a.png".into(), hash: "h".into(), size: 1 }],
+    });
+    let bytes = serde_json::to_vec(&snapshot).unwrap();
+    assert_eq!(serde_json::from_slice::<Snapshot>(&bytes).unwrap(), snapshot);
+
+    let old = r#"{"version":1,"device_id":"old","exported_at":1,"books":{}}"#;
+    let parsed: Snapshot = serde_json::from_str(old).unwrap();
+    assert!(parsed.logical_books.is_empty() && parsed.resource_bundles.is_empty());
+}
+
 /// 阅读设置按**整本差量**比时间：远端更新的写回本机，远端更旧的留着本机那份。
 #[test]
 fn newer_remote_settings_win_whole_patch_while_older_ones_are_dropped() {
@@ -390,6 +413,8 @@ fn an_empty_book_snapshot_omits_its_fields() {
         device_id: "dev".into(),
         exported_at: 10,
         books,
+        logical_books: BTreeMap::new(),
+        resource_bundles: BTreeMap::new(),
     };
     let json = serde_json::to_string(&snapshot).unwrap();
     assert!(json.contains("\"books\":{\"hash\":{}}"), "{json}");

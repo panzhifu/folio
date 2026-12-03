@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, HashMap};
 use folio_model::TextAnchor;
 use folio_model::revision::RevisionFence;
 use folio_model::sync::{
-    AnnotationRecord, BookSnapshot, BookmarkRecord, LocalSnapshot, Snapshot, Tombstone,
+    AnnotationRecord, BookSnapshot, BookmarkRecord, LogicalBookHint,
+    LocalSnapshot, ResourceBundleHint, RevisionHint, Snapshot, Tombstone,
 };
 use rusqlite::{Connection, params};
 
@@ -38,6 +39,7 @@ impl Store {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         self.collect_sync_tombstones(&mut books)?;
+        let (logical_books, resource_bundles) = self.collect_v2_hints()?;
         for book in books.values_mut() {
             book.annotations.sort_by(|a, b| a.uid.cmp(&b.uid));
             book.bookmarks.sort_by(|a, b| a.uid.cmp(&b.uid));
@@ -49,9 +51,66 @@ impl Store {
                 device_id: device_id.into(),
                 exported_at,
                 books,
+                logical_books,
+                resource_bundles,
             },
             skipped_books,
         })
+    }
+
+    /// v2 版本关系提示：按逻辑书 UUID 收集它的各修订，以及每个带资源修订的 bundle 描述。
+    /// 只是 advisory hint —— 不改 books 的 hash 桶、不动记录合并；旧端会忽略这些字段。
+    fn collect_v2_hints(
+        &self,
+    ) -> Result<(
+        BTreeMap<String, LogicalBookHint>,
+        BTreeMap<String, ResourceBundleHint>,
+    )> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn.prepare(
+            "SELECT b.book_uuid, r.rev_no, r.index_generation, r.content_hash, r.resource_hash, r.created_at
+             FROM books b JOIN book_revisions r ON r.book_id = b.id
+             WHERE b.book_uuid <> '' ORDER BY b.book_uuid, r.rev_no, r.index_generation",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                RevisionHint {
+                    rev_no: r.get(1)?,
+                    index_generation: r.get(2)?,
+                    content_hash: r.get(3)?,
+                    resource_hash: {
+                        let h: String = r.get(4)?;
+                        (!h.is_empty()).then_some(h)
+                    },
+                    updated_at: r.get(5)?,
+                },
+            ))
+        })?;
+        let mut logical: BTreeMap<String, LogicalBookHint> = BTreeMap::new();
+        for row in rows {
+            let (uuid, hint) = row?;
+            logical.entry(uuid).or_insert(LogicalBookHint { revisions: Vec::new() })
+                .revisions.push(hint);
+        }
+        // 资源 bundle 只记描述（文件本体不同步，v1 跳过 resource_hash 的行为不变）。
+        let mut bundles: BTreeMap<String, ResourceBundleHint> = BTreeMap::new();
+        for (uuid, hint) in &logical {
+            for rev in &hint.revisions {
+                if let Some(resource_hash) = &rev.resource_hash {
+                    bundles.insert(
+                        format!("{}:{}", uuid, rev.content_hash),
+                        ResourceBundleHint {
+                            book_uuid: uuid.clone(),
+                            main_hash: rev.content_hash.clone(),
+                            resource_hash: resource_hash.clone(),
+                            files: Vec::new(),
+                        },
+                    );
+                }
+            }
+        }
+        Ok((logical, bundles))
     }
 
     /// 扫一页书（书号严格大于 `after`，按书号升序），交回下一页的游标；

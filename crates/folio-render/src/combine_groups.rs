@@ -4,12 +4,14 @@ use std::ops::Range;
 
 use folio_format::css::computed::TextCombine;
 
-/// `all` 沿用旧的成对口径；`digits n` 才按 n 位成组。
+/// `all` 沿用旧的成对口径；`digits n` 才按 n 位成组。rotated 变体组大小一致。
 pub(crate) fn group_size(combine: TextCombine) -> Option<usize> {
     match combine {
         TextCombine::None => None,
-        TextCombine::All => Some(2),
-        TextCombine::Digits(n) => Some(usize::from(n).clamp(2, 4)),
+        TextCombine::All | TextCombine::AllRotated => Some(2),
+        TextCombine::Digits(n) | TextCombine::DigitsRotated(n) => {
+            Some(usize::from(n).clamp(2, 4))
+        }
     }
 }
 

@@ -1008,9 +1008,8 @@ impl Document {
                     }));
                     x += placed.advance;
                 }
-                // 列表标记：文字独立、位置在行首外；宽度不进 `x`，正文不挪。
                 LineFragment::Marker(marker) => {
-                    if !marker.text.is_empty() {
+                    if marker.image.is_some() { out.push(RowFragment::Image(row_unit::marker_image(marker, x))); } else if !marker.text.is_empty() {
                         out.push(RowFragment::Text(RowUnit {
                             slot,
                             text: SharedString::new(marker.text.clone()),

@@ -103,6 +103,14 @@
         "crates"
       ]
     },
+    "FOLIO-CACHE-001": {
+      "enforcement": "targeted-tests",
+      "owner": "Folio maintainers",
+      "scope": [
+        "reader",
+        "fonts"
+      ]
+    },
     "FOLIO-DATA-001": {
       "enforcement": "targeted-tests",
       "owner": "Folio maintainers",
@@ -159,6 +167,28 @@
         "repository"
       ]
     },
+    "FOLIO-IO-001": {
+      "enforcement": "targeted-tests",
+      "owner": "Folio maintainers",
+      "scope": [
+        "network"
+      ]
+    },
+    "FOLIO-READER-001": {
+      "enforcement": "targeted-tests",
+      "owner": "Folio maintainers",
+      "scope": [
+        "reader",
+        "format"
+      ]
+    },
+    "FOLIO-RELEASE-001": {
+      "enforcement": "governance",
+      "owner": "Folio maintainers",
+      "scope": [
+        "repository"
+      ]
+    },
     "FOLIO-SEC-001": {
       "enforcement": "targeted-tests",
       "owner": "Folio maintainers",
@@ -173,11 +203,27 @@
         ".agents/skills"
       ]
     },
+    "FOLIO-SYNC-001": {
+      "enforcement": "targeted-tests",
+      "owner": "Folio maintainers",
+      "scope": [
+        "storage",
+        "network"
+      ]
+    },
     "FOLIO-TEST-001": {
       "enforcement": "review",
       "owner": "Folio maintainers",
       "scope": [
         "repository"
+      ]
+    },
+    "FOLIO-UI-001": {
+      "enforcement": "review",
+      "owner": "Folio maintainers",
+      "scope": [
+        "reader",
+        "settings"
       ]
     },
     "FOLIO-VCS-001": {

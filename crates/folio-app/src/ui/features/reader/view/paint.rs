@@ -26,7 +26,7 @@ use gpui_kit::{
 
 use crate::ui::features::reader::components::selection::{self, SelectionVisual};
 use crate::ui::features::reader::model::chapter_layout::RowUnit;
-use crate::ui::features::reader::model::session::ReaderSession;
+use crate::ui::features::reader::model::session::{ReaderSession, note_hits};
 
 mod bold;
 mod decorations;
@@ -39,7 +39,6 @@ pub(in crate::ui::features::reader) use marks::{Mark, WAVE_HEIGHT, paint_mark};
 
 /// 一条已经定好位置的 run，等于 `folio_core::layout::LineRun` 的绘制侧投影。
 /// `x` / `baseline` 相对本元素原点（行框左上角，未滚动时就是版心左上角）。
-///
 /// `Clone` 是给捕获层那一份副本用的（见 [`GlyphsElement::capture_copy`]）：`shaped` 是
 /// `Arc<LineLayout>`，克隆一条 run 只是几个标量加一次引用计数，不重跑 shaping。
 #[derive(Clone)]
@@ -83,7 +82,6 @@ pub struct GlyphRun {
     pub key: Option<(u32, u32)>,
     /// 已 shape 好的几何。视图层按 [`Self::key`] 查 shaping 表填进来；
     /// `None` 时 [`paint_run`] 当场 shape（走 gpui 那两帧缓存）。
-    ///
     /// 存 `Arc<LineLayout>` 而不是 `ShapedLine`：后者带主题色的装饰段，而我们从不读它。
     /// `LineLayout` 里只有 `font_id`、字形与落点，结构上不可能把颜色烘进表。
     pub shaped: Option<Arc<LineLayout>>,
@@ -108,7 +106,6 @@ pub struct GlyphRun {
     /// —— 两边都留会画两遍，两边都丢会留一道缝。斜线按点裁，竖棍式判据表达不了它。
     pub cut: Option<crate::ui::features::reader::motion::turn_animation::Cut>,
     /// CSS `overflow: hidden|clip` 对这一行内容的裁剪框（**屏幕坐标**）。
-    ///
     /// 框住的是所有祖先的交集；只裁画出来的墨迹，源文本锚点与选区坐标不动。
     /// 与折页 `cut` 并存：前者裁矩形，后者裁折线，`paint` 里两道都过。
     pub clip: Option<Bounds<Pixels>>,
@@ -448,9 +445,12 @@ impl Element for GlyphsElement {
                 __shape_ns.set(__shape_ns.get() + __t.ns());
             }
         });
-        // 笔记图标压在字形**之上**：它落在划线末尾，紧跟着的可能就是下一行的字或
-        // 行内下一个字，压在字下会被笔画盖掉一半。
         for note in &self.notes {
+            if !self.capture && let Mark::Note(rect, _, Some((chapter, range, id))) = note
+                && let Some(reader) = self.reader.as_ref().and_then(|r| r.upgrade()) {
+                let (rect, chapter, range, id) = (*rect, *chapter, range.clone(), *id);
+                reader.update(cx, |reader, _| note_hits::register(&reader.note_hits, reader.image_hits_frame, chapter, range, id, rect + bounds.origin));
+            }
             paint_mark(note, bounds.origin, window);
         }
         if self.capture {
@@ -724,13 +724,13 @@ fn paint_run(
         // 单个字形画不出去（缺字形、图集满）不该让整帧失败，与 gpui 一致忽略即可。
         let _ = rotate::paint_glyph_at(
             window, at, shaped_run.font_id, glyph.id, font_size, ink, mode, rot, stroke,
-        );
+            run.font.width_value(),);
         if embolden {
             // 没有粗体面时的假粗：同一字形再压一遍，水平错开 0.5px；只动绘制不动行宽。
             let again = point(at.x + px(0.5), at.y);
             let _ = rotate::paint_glyph_at(
                 window, again, shaped_run.font_id, glyph.id, font_size, ink, mode, rot, None,
-            );
+                run.font.width_value(),);
         }
     });
     crate::ui::features::reader::model::perf::add(|frame| frame.glyph_ns += __t_glyph.ns());

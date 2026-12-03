@@ -37,12 +37,21 @@ pub(super) fn transform_text(src: &str, transform: TextTransform) -> Option<Stri
 ///
 /// 偏移（`norm` / `orig`）是按字节走的：`ß → SS`、`ﬁ → FI` 这种长度会变，换了之后
 /// 选区与锚点全都会漂。那些字符原样留着，渲染上少一个字母的大写，比整段错位轻得多。
-pub(super) fn small_caps_upper(src: &str) -> Option<String> {
+/// caps 档的文本映射：`all` 档把大写也降成小写再等长升回（近似小型大写），
+/// 其余档只把小写升为大写。两种映射都只做等字节长度替换，锚点不漂。
+pub(super) fn small_caps_map(src: &str, lowercase_uppercase: bool) -> Option<String> {
     let mut out = String::with_capacity(src.len());
     let mut changed = false;
     for ch in src.chars() {
-        if ch.is_lowercase() {
-            let mut upper = ch.to_uppercase();
+        let target = if ch.is_lowercase() {
+            Some(ch)
+        } else if lowercase_uppercase && ch.is_uppercase() {
+            ch.to_lowercase().next()
+        } else {
+            None
+        };
+        if let Some(base) = target {
+            let mut upper = base.to_uppercase();
             if let (Some(first), None) = (upper.next(), upper.next())
                 && first.len_utf8() == ch.len_utf8()
             {

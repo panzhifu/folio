@@ -12,6 +12,7 @@ pub mod error;
 pub mod infra;
 pub mod ingest;
 pub mod net;
+pub mod note_exchange;
 pub mod reader;
 pub mod services;
 pub mod sync;

@@ -910,8 +910,8 @@ fn the_position_family_and_z_index_are_applied() {
     }
     assert_eq!(
         status("position", "sticky"),
-        DeclStatus::Unparsed,
-        "`sticky` 要的是滚动状态，不是排版这一层的事 —— 判不认识"
+        DeclStatus::Applied,
+        "`sticky` 进 Positioning::Sticky：排版记锚点，绘制期按滚动偏移粘住"
     );
     assert_eq!(
         status("z-index", "3"),
@@ -992,14 +992,16 @@ fn opentype_font_properties_are_applied_not_unknown() {
         DeclStatus::Applied
     );
     assert_eq!(status("font-kerning", "眨眼"), DeclStatus::Unparsed);
-    // `font-variant` 简写与 caps 长写都收 `small-caps` / `all-small-caps`，
-    // 落到排版层「大写 + 0.8 字号」的近似；petite 等其余 caps 档仍判不认识。
+    // `font-variant` 简写与 caps 长写都收五档；小大写走近似（petite 档倍率更小）。
     // 两条属性共用一个循环，避免同一组期望写两遍。
     for property in ["font-variant", "font-variant-caps"] {
         assert_eq!(status(property, "normal"), DeclStatus::Applied);
         assert_eq!(status(property, "small-caps"), DeclStatus::Applied);
         assert_eq!(status(property, "all-small-caps"), DeclStatus::Applied);
-        assert_eq!(status(property, "petite-caps"), DeclStatus::Unparsed);
+        assert_eq!(status(property, "petite-caps"), DeclStatus::Applied);
+        assert_eq!(status(property, "all-petite-caps"), DeclStatus::Applied);
+        assert_eq!(status(property, "unicase"), DeclStatus::Applied);
+        assert_eq!(status(property, "titling-caps"), DeclStatus::Applied);
     }
     assert_eq!(status("font-variant", "全角"), DeclStatus::Unparsed);
     // OEB 1.x 的栏数：`1` 就是不分栏（我们的行为），其余值要作者多栏。
@@ -3321,8 +3323,8 @@ fn the_duokan_text_indent_prefix_is_the_same_declaration() {
     assert_eq!(page.styled.ignored, 0);
 }
 
-/// `list-style-image` 的 `none` 按初值做就等于做对了；`url()` 图源还没做，判不认识。
-/// `list-style-position` 两档都已接（inside 从 2026-12-02 起）。
+/// `list-style-image`：`none` 与 `url()` 图源都接；图源按容器绝对路径存进计算样式，
+/// 排版层折成图片标记。`list-style-position` 两档都已接（inside 从 2026-12-02 起）。
 #[test]
 fn the_list_style_initials_are_applied_and_other_values_are_not() {
     let base = ComputedStyle::default();
@@ -3343,8 +3345,8 @@ fn the_list_style_initials_are_applied_and_other_values_are_not() {
     );
     assert_eq!(
         declaration_status(&decl("list-style-image", "url(dot.png)"), &base, 16.0),
-        DeclStatus::Unparsed,
-        "图源还没做：判不认识，别报成接住"
+        DeclStatus::Applied,
+        "url() 图源已接：折成图片标记"
     );
     assert_eq!(
         declaration_status(&decl("list-style-position", "inside"), &base, 16.0),
@@ -3705,6 +3707,7 @@ fn ruby_align_and_position_accept_only_the_values_the_layout_reads() {
         ("-epub-ruby-align", "center"),
         ("ruby-position", "over"),
         ("ruby-position", "under"),
+        ("ruby-position", "inter-character"),
         ("-epub-ruby-position", "over"),
         ("-webkit-ruby-position", "under"),
     ] {
@@ -3714,13 +3717,9 @@ fn ruby_align_and_position_accept_only_the_values_the_layout_reads() {
             "`{property}: {value}` 该是接住的"
         );
     }
-    // `inter-character` 要的是沿字轴错开半格，`left` 不是合法档 —— 两样排版层都没有
-    // 对应物，不许半接不接。
-    for (property, value) in [
-        ("ruby-align", "space-evenly"),
-        ("ruby-position", "inter-character"),
-        ("ruby-position", "left"),
-    ] {
+    // `left` 不是合法档；`space-evenly` 也不是 ruby-align 的档 —— 两样都不许半接不接。
+    // `inter-character` 2026-12-03 起接住（`RubyPosition::InterCharacter`）。
+    for (property, value) in [("ruby-align", "space-evenly"), ("ruby-position", "left")] {
         assert_eq!(
             declaration_status(&decl(property, value), &base, 16.0),
             DeclStatus::Unparsed,

@@ -20,6 +20,9 @@ use folio_core::content::format::PageText;
 use folio_core::content::format::css::PageMargins;
 use folio_core::store::{Annotation, Bookmark, Store};
 use folio_core::{BookSettings, Locator, PageTurn, Reader};
+pub(in crate::ui::features::reader) use note_hits::NoteHit;
+pub(in crate::ui::features::reader) mod note_hits;
+
 use gpui_kit::base::SelectionEdge;
 use gpui_kit::{App, AppContext as _, Bounds, Context, Entity, Pixels, Point, SharedString, Task};
 
@@ -46,7 +49,6 @@ pub enum Source {
     /// 启动占位：会话已经起来了，但外壳还没把书换上来。零内容，不渲染任何正文。
     Empty,
     /// 一本打开的书。
-    ///
     /// 装箱是因为两臂差着数量级：`Book` 带着章节表与排版结果，而占位那一格没有内容。
     Book(Box<Book>),
     /// 一本打开的定版式书（CBZ / 逐页 SVG 漫画）。页是既定的，没有排版链 —— 见
@@ -55,7 +57,6 @@ pub enum Source {
 }
 
 /// 一个成立的选区：挂在**某一章**的章内字符坐标上。
-///
 /// 跨章滚动之后屏上可能同时摆着两章的行，选区属于它成立时的那一章 —— 复制、
 /// 高亮、把手都按它自己的章取数据，不跟锚章走。它的章被裁出拼接窗口（滚远了）
 /// 时选区一并丢（渲染帧里 `span_doc` 查不到就清）。
@@ -66,7 +67,6 @@ pub(in crate::ui::features::reader) struct Selection {
 }
 
 /// 上一帧真正摆上屏的那几个数。
-///
 /// 存下来是因为翻页、进度、落库都发生在**渲染之外**（滚轮事件、滑条、点目录），那时手上
 /// 没有 `Window`，重新推一遍「现在几栏、共几页」就要再量一次版心，而版心是渲染量出来的。
 #[derive(Clone, Copy, Debug)]
@@ -90,7 +90,6 @@ impl Default for LaidOut {
 }
 
 /// 一张**可拖动的插图**的命中区：读者按在它上面时，这一笔归「拖图」而不是「翻页」。
-///
 /// 只有「图比它的框大」的那些才登记（`slack` 是两边各能拖多远）：`object-fit: cover`
 /// 会把图按比例放大到盖满盒子、多出来的那一圈被裁掉 —— 那一圈就是读者想拖着看的。
 /// 图刚好装满框的那些没有必要接管手势，读者拖它们仍然翻页。
@@ -103,14 +102,12 @@ pub(in crate::ui::features::reader) struct ImageHit {
     /// 横向 / 纵向各还能拖多远（正数，逻辑像素）。`(0, 0)` 的那张不会登记。
     pub slack: (f32, f32),
     /// 登记它的那一帧（`ReaderSession::image_hits_frame`）。
-    ///
     /// 命中表**不每帧清空**：一次拖动的事件可能落在两帧之间，清掉了就整趟拖不动。
     /// 所以按「最近几帧内登记过」筛（见 [`ReaderSession::image_hit_at`]），旧的自己过期。
     pub frame: u64,
 }
 
 /// 一叠图在屏上的那一格（窗口坐标）与它的身份。
-///
 /// 叠起来的一串只占一格，屏上看着就是一张图 —— 读者横滑那一格要能切到下一张，
 /// 所以绘制那一趟把框登记进来（与 [`ImageHit`] 同一套路数：只认最近几帧的）。
 #[derive(Clone, Copy)]
@@ -155,7 +152,6 @@ pub struct StackMotionView {
 }
 
 /// 正文背景图的会话内状态：按 key 装进来的那一份解好的图。
-///
 /// key 变了（换主题、翻面换侧、换图、水墨翻档）就整份作废重读 —— 图挂在
 /// **主题名**上（`config.reading_backgrounds`），所以书换了主题就换了纸纹，
 /// 会话这边只认 key，不需要知道是哪一格变了。
@@ -185,7 +181,6 @@ pub struct ReaderSession {
     /// 上次读到的偏好家族名。挑设备字体要枚举全部字族，只在名字真变了时做。
     pub(in crate::ui::features::reader) wanted_family: String,
     /// 上一次抄进库里的那一本的差量是第几次换的（见 [`ConfigHolder::book_rev`]）。
-    ///
     /// 会话只记这个数而不是差量本身：比较一个 `u64` 不要克隆两张 map，而差量的真相
     /// 本来就住在生效层与库里那一列，抄的时候现取。
     pub(in crate::ui::features::reader) book_settings_rev: u64,
@@ -443,6 +438,7 @@ pub struct ReaderSession {
     /// （`on_scroll`）按**按下点**查它：落在某张图上、而且那张图比它的框大，这一笔就归
     /// 「拖图」而不是「翻页」。
     pub(in crate::ui::features::reader) image_hits: Rc<RefCell<Vec<ImageHit>>>,
+    pub(in crate::ui::features::reader) note_hits: Rc<RefCell<Vec<NoteHit>>>,
     /// 本帧画到屏上的那些**叠**（一叠图共用的那一格），手势按它认领。
     pub(in crate::ui::features::reader) stack_hits: Rc<RefCell<Vec<StackHit>>>,
     /// 这一笔起手压在哪一叠上。有值 = 这一笔先按「切图」考虑（翻页层与滚动层都不认领），
@@ -783,6 +779,7 @@ impl ReaderSession {
             overlay_open: false,
             content_bounds: Rc::default(),
             image_hits: Rc::default(),
+            note_hits: Rc::default(),
             stack_hits: Rc::default(),
             stack_grab: None,
             stack_dx: 0.0,
@@ -991,6 +988,7 @@ impl ReaderSession {
             overlay_open: false,
             content_bounds: Rc::default(),
             image_hits: Rc::default(),
+            note_hits: Rc::default(),
             stack_hits: Rc::default(),
             stack_grab: None,
             stack_dx: 0.0,
@@ -1539,6 +1537,8 @@ impl ReaderSession {
             .find(|hit| hit.frame >= fresh && hit.rect.contains(&at))
             .cloned()
     }
+
+    pub(in crate::ui::features::reader) fn note_hit_at(&self, at: Point<Pixels>) -> Option<NoteHit> { note_hits::note_hit_at(&self.note_hits, self.image_hits_frame, at) }
 
     /// 按**窗口坐标**查手指压在哪一叠上（取最近登记的那一条，与后画者居上同口径）。
     pub(in crate::ui::features::reader) fn stack_hit_at(

@@ -30,3 +30,10 @@ windows = { version = "0.62", features = [
 ] }
 # windows 0.62 把异步操作拆到独立 crate；签名里需要直接引用这些类型。
 windows-future = { version = "0.3.2", features = ["std"] }
+
+# macOS 用系统 AVSpeechSynthesizer：只借 objc2 发消息，delegate 由本 crate 自建，
+# 不引入 tts crate（它的全局回调表与 unimplemented voice() 不适配这里的线程模型）。
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+block2 = "0.6"

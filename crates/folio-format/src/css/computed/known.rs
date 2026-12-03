@@ -77,7 +77,9 @@ pub(crate) const KNOWN_UNIMPLEMENTED: &[&str] = &[
     // 定位一族 2026-10-29 接上了（`position: absolute|fixed` 与四个偏移，见
     // [`Positioning`]）—— 落点是封面/标题页那几块装饰（`left:50%; margin-left:-9.5em`
     // 那套居中写法）。`relative` 2026-11-04 起也收（流内整体位移，见 [`Positioning::Relative`]）；
-    // `sticky` 判不认识，它要滚动状态。
+    // `sticky` 2026-12-03 移了出去：`position: sticky` 进 `Positioning::Sticky`，
+    // 排版层记锚点、绘制期按滚动偏移粘住（见 layout/scene）。它要滚动状态，
+    // 但已不是「认得不生效」。
     // `z-index` 2026-11-23 移了出去：完整层叠上下文落地（见 `layout::stacking`），
     // 定位盒与 Flex 子项按 z 值排序绘制。
     // 下面这一批是 2026-10-30 从《基督山伯爵》《诡秘之主》两本的落差表里捞出来的：

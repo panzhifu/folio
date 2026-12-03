@@ -30,9 +30,9 @@ footnotes, vertical writing.
   page-by-page mode with zoom, share and save.
 - **Read aloud** — one button in the reading bar: it starts from the paragraph you
   are looking at, keeps going paragraph by paragraph, turns to the paragraph it is
-  reading and highlights it, with adjustable rate and pitch (Linux and Android;
-  the entry stays hidden when no speech engine is available, and macOS / Windows
-  have no backend in this version).
+  reading and highlights it, with adjustable rate and pitch (Linux, Windows, Android
+  and macOS; the entry stays hidden when no speech engine is available, and iOS /
+  HarmonyOS have no backend in this version).
 - **A library that remembers** — shelf groups, per-book progress, reading
   statistics, and full-text search inside a book.
 - **9 interface languages** — 简体中文 · 繁體中文 · English · 日本語 · 한국어 ·
@@ -81,7 +81,8 @@ version. The app can also check that page for updates from inside
 - Android ships `arm64-v8a` only, and the APK does not bundle the third-party
   license texts (every desktop package does).
 - Notes group annotations and bookmarks by book, support jumping back to the text,
-  and export to text, Markdown or HTML. Backup restoration is still pending.
+  and export to text, Markdown or HTML. Backups can also be restored from within
+  the app (data-only or full, with optional credentials), activated on next launch.
 - HarmonyOS and iOS host projects live in the tree, but are not part of the
   release matrix.
 
@@ -89,7 +90,7 @@ version. The app can also check that page for updates from inside
 
 Directions, not promises:
 
-1. **Data reliability** — complete backup restoration and strengthen sync convergence.
+1. **Data reliability** — strengthen sync convergence and cross-device version relations.
 2. **iOS and HarmonyOS hosts**, once they enter the release matrix.
 
 ## Building from source

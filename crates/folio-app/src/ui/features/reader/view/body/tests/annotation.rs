@@ -883,3 +883,18 @@ fn a_removed_bookmark_comes_back_with_its_row_intact(cx: &mut TestAppContext) {
     );
     assert!(view.read_with(cx, |v, _| v.undo.is_none()), "胶囊该收了");
 }
+
+#[gpui_kit::test]
+fn the_note_icon_has_its_own_hit_area(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (store, id) = store_with_book(&flow(), "markdown");
+    let (view, handle) = open_with_store(cx, &flow(), "markdown", prefs(16.0), Locator::start(), 460.0, Some(store), Some(id));
+    scroll_mode(cx, handle);
+    highlight_then_tap_it_back(cx, &view, handle);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |v, cx| v.open_note_editor(window, cx))).unwrap();
+    cx.update_window(handle, |_, window, cx| view.read_with(cx, |v, _| v.note_editor.as_ref().unwrap().input.clone()).update(cx, |i, cx| i.set_value("有笔记", window, cx))).unwrap();
+    view.update(cx, |v, cx| v.save_note(cx));
+    settle(cx, handle);
+    let icon = view.read_with(cx, |v, _| v.note_hits.borrow().last().unwrap().rect.center());
+    assert!(cx.update_window(handle, |_, window, cx| view.update(cx, |v, cx| v.tap_on_body(window, cx, icon))).unwrap() && view.read_with(cx, |v, _| v.note_editor_open()), "点图标应命中那条批注并开便签");
+}

@@ -22,9 +22,9 @@ pub use types::{
 };
 pub use types2::{
     BackgroundClip, BreakWhen, CellVAlign, Color, ColumnFill, ColumnSpan, Cursor, FontKerning,
-    FontSmoothing, FontStretch, Hyphens, InlineVAlign, Length, Positioning, RubyAlign,
-    RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextCombine, TextRendering, TextShadow,
-    TextStroke, TextTransform, WhiteSpace, WordBreak,
+    FontSmoothing, FontStretch, FontVariantCaps, Hyphens, InlineVAlign, Length, Positioning,
+    RubyAlign, RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextCombine, TextRendering,
+    TextShadow, TextStroke, TextTransform, WhiteSpace, WordBreak,
 };
 pub use types3::{
     AlignContent, AlignItems, FlexDirection, FlexWrap, GridAutoFlow, GridNames, JustifyContent,
@@ -179,7 +179,6 @@ impl WritingMode {
     /// 增量版：`along` 是沿字又走了多远，`depth` 是从基线沿块轴走了多远
     /// （正数在横排是**往下**，在 `vertical-rl` 是往**左** —— 那一档的列从右往左堆，
     /// 块轴整个反着走），物理的 `(dx, dy)` 就从这里出。
-    ///
     /// 逐字形绘制、逐字命中、选区矩形、装饰线四处在推同一笔位移，所以符号只许写在这一个
     /// match 上：别处再折一次，就会出现「字与下划线各朝一边」这种两边看着都合理、合起来
     /// 一定错的账。
@@ -565,15 +564,11 @@ pub struct ComputedStyle {
     pub line_height: f32,
     pub font_weight: u16,
     pub font_italic: bool,
-    /// `font-stretch`：可继承；百分比按 CSS 关键字区间就近折档。
-    ///
-    /// 连续 `wdth` 轴不在这里，折档后选面。
+    /// `font-stretch` 九档（百分比按区间就近折档，静态选面）。
     pub font_stretch: FontStretch,
-    /// `font-variant: small-caps`（可继承）。
-    ///
-    /// 排版层把小写字母换成等字节长度的 uppercase，并把这一段字号乘 0.8；
-    /// 原文不动（选区与复制仍取 DOM 那一份），见 `layout::wrap` 的 `small_caps_text`。
-    pub small_caps: bool,
+    /// `font-stretch` 原始百分比（f32 bits，100=normal）；可变字体按它 shaping/光栅。
+    pub font_width: Option<u32>,
+    pub font_variant_caps: FontVariantCaps,
     pub font_family: String,
     /// `font-family` 的**整条候选链**，按书写顺序；`font_family` 就是它的第一个。
     ///
@@ -715,6 +710,7 @@ pub struct ComputedStyle {
     pub list_style_type: ListStyle,
     /// `list-style-position: inside`：标记占行盒内容起点一格（默认 outside 挂外侧）。
     pub list_style_position_inside: bool,
+    pub list_style_image: Option<String>,
     /// `float`。非 `None` 时离开常规流，排版层算宽摆侧边；行内只认段首一档（见 [`Float`]）。
     pub float: Float,
     /// `clear`。不继承（CSS 规定），只在**这一块**的顶边上生效。
@@ -919,7 +915,8 @@ impl Default for ComputedStyle {
             font_weight: 400,
             font_italic: false,
             font_stretch: FontStretch::Normal,
-            small_caps: false,
+            font_width: None,
+            font_variant_caps: FontVariantCaps::Normal,
             font_family: String::new(),
             font_families: Vec::new(),
             font_kerning: FontKerning::Auto,
@@ -1000,6 +997,7 @@ impl Default for ComputedStyle {
             quotes: None,
             list_style_type: ListStyle::default(),
             list_style_position_inside: false,
+            list_style_image: None,
             float: Float::default(),
             clear: Clear::default(),
             color: None,
@@ -1121,7 +1119,8 @@ impl std::hash::Hash for ComputedStyle {
         self.font_weight.hash(h);
         self.font_italic.hash(h);
         (self.font_stretch as u8).hash(h);
-        self.small_caps.hash(h);
+        self.font_width.hash(h);
+        self.font_variant_caps.hash(h);
         self.font_family.hash(h);
         self.font_families.hash(h);
         (self.font_kerning as u8).hash(h);
@@ -1267,6 +1266,7 @@ impl std::hash::Hash for ComputedStyle {
         self.quotes.hash(h);
         (self.list_style_type as u8).hash(h);
         self.list_style_position_inside.hash(h);
+        self.list_style_image.hash(h);
         (self.float as u8).hash(h);
         (self.clear as u8).hash(h);
         self.color.hash(h);

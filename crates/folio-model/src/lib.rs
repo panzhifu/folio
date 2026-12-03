@@ -49,6 +49,7 @@ pub mod char_class;
 pub mod content;
 pub mod format;
 pub mod group;
+pub mod note_exchange;
 pub mod novel;
 pub mod position;
 pub mod reading;

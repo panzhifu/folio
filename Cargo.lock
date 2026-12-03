@@ -730,7 +730,7 @@ dependencies = [
  "bitflags 2.13.2",
  "cexpr",
  "clang-sys",
- "itertools 0.11.0",
+ "itertools 0.13.0",
  "log",
  "prettyplease",
  "proc-macro2",
@@ -1509,8 +1509,7 @@ dependencies = [
 [[package]]
 name = "cosmic-text"
 version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
+source = "git+ssh://git@github.com/panzhifu/cosmic-text.git?rev=d92920a7b10a661c9cb5a12bfad152f650b69c39#d92920a7b10a661c9cb5a12bfad152f650b69c39"
 dependencies = [
  "bitflags 2.13.2",
  "fontdb",
@@ -2410,7 +2409,7 @@ dependencies = [
 [[package]]
 name = "folio-curl"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=bf45568cb6f6d85c2b391d570ac5cc630388f9a0#bf45568cb6f6d85c2b391d570ac5cc630388f9a0"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=640b728740382ce9d42b08396b4fc9c3cafcb3ae#640b728740382ce9d42b08396b4fc9c3cafcb3ae"
 dependencies = [
  "bytemuck",
 ]
@@ -2531,6 +2530,9 @@ name = "folio-speech"
 version = "0.1.5"
 dependencies = [
  "async-channel",
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
  "serde",
  "speech-dispatcher",
  "tracing",
@@ -2980,13 +2982,13 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.58.0",
+ "windows 0.62.2",
 ]
 
 [[package]]
 name = "gpui-base"
 version = "0.11.0"
-source = "git+https://github.com/panzhifu/gpui-kit?rev=e71205ceffaf304a42b6000546589928cc48b65f#e71205ceffaf304a42b6000546589928cc48b65f"
+source = "git+https://github.com/panzhifu/gpui-kit?rev=655ad370758ab8dfe950cbd1242778fe78c53624#655ad370758ab8dfe950cbd1242778fe78c53624"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -3030,7 +3032,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.11.0"
-source = "git+https://github.com/panzhifu/gpui-kit?rev=e71205ceffaf304a42b6000546589928cc48b65f#e71205ceffaf304a42b6000546589928cc48b65f"
+source = "git+https://github.com/panzhifu/gpui-kit?rev=655ad370758ab8dfe950cbd1242778fe78c53624#655ad370758ab8dfe950cbd1242778fe78c53624"
 dependencies = [
  "anyhow",
  "core-text",
@@ -3077,7 +3079,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.11.0"
-source = "git+https://github.com/panzhifu/gpui-kit?rev=e71205ceffaf304a42b6000546589928cc48b65f#e71205ceffaf304a42b6000546589928cc48b65f"
+source = "git+https://github.com/panzhifu/gpui-kit?rev=655ad370758ab8dfe950cbd1242778fe78c53624#655ad370758ab8dfe950cbd1242778fe78c53624"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -3421,7 +3423,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "0.11.0"
-source = "git+https://github.com/panzhifu/gpui-kit?rev=e71205ceffaf304a42b6000546589928cc48b65f#e71205ceffaf304a42b6000546589928cc48b65f"
+source = "git+https://github.com/panzhifu/gpui-kit?rev=655ad370758ab8dfe950cbd1242778fe78c53624#655ad370758ab8dfe950cbd1242778fe78c53624"
 dependencies = [
  "gpui-base",
  "gpui-component",
@@ -3437,7 +3439,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "0.11.0"
-source = "git+https://github.com/panzhifu/gpui-kit?rev=e71205ceffaf304a42b6000546589928cc48b65f#e71205ceffaf304a42b6000546589928cc48b65f"
+source = "git+https://github.com/panzhifu/gpui-kit?rev=655ad370758ab8dfe950cbd1242778fe78c53624#655ad370758ab8dfe950cbd1242778fe78c53624"
 dependencies = [
  "anyhow",
  "gpui-pre",
@@ -3451,7 +3453,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=bf45568cb6f6d85c2b391d570ac5cc630388f9a0#bf45568cb6f6d85c2b391d570ac5cc630388f9a0"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=640b728740382ce9d42b08396b4fc9c3cafcb3ae#640b728740382ce9d42b08396b4fc9c3cafcb3ae"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3523,7 +3525,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-apple"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=bf45568cb6f6d85c2b391d570ac5cc630388f9a0#bf45568cb6f6d85c2b391d570ac5cc630388f9a0"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=640b728740382ce9d42b08396b4fc9c3cafcb3ae#640b728740382ce9d42b08396b4fc9c3cafcb3ae"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3773,7 +3775,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-platform"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=bf45568cb6f6d85c2b391d570ac5cc630388f9a0#bf45568cb6f6d85c2b391d570ac5cc630388f9a0"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=640b728740382ce9d42b08396b4fc9c3cafcb3ae#640b728740382ce9d42b08396b4fc9c3cafcb3ae"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -3929,7 +3931,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-wgpu"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=bf45568cb6f6d85c2b391d570ac5cc630388f9a0#bf45568cb6f6d85c2b391d570ac5cc630388f9a0"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=640b728740382ce9d42b08396b4fc9c3cafcb3ae#640b728740382ce9d42b08396b4fc9c3cafcb3ae"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3957,7 +3959,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=bf45568cb6f6d85c2b391d570ac5cc630388f9a0#bf45568cb6f6d85c2b391d570ac5cc630388f9a0"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=640b728740382ce9d42b08396b4fc9c3cafcb3ae#640b728740382ce9d42b08396b4fc9c3cafcb3ae"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -4414,7 +4416,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.58.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]

@@ -875,9 +875,9 @@ impl Render for ReaderSession {
         let stack_hits = self.stack_hits.clone();
         self.image_hits_frame = self.image_hits_frame.wrapping_add(1);
         let image_hits_frame = self.image_hits_frame;
-        // 不整表清空（理由见 `ImageHit::frame`）：只把过期的那几条丢掉。
         let fresh = image_hits_frame.saturating_sub(2);
         image_hits.borrow_mut().retain(|hit| hit.frame >= fresh);
+        self.note_hits.borrow_mut().retain(|hit| hit.frame >= fresh);
         let image_pans = self.image_pans.clone();
         // 听书正在念的那一句（哪一章的哪个字符区间）。要在 `font_cache` 的可变借用
         // 与 `match &mut self.source` 之前解出来：进了那两道门 `self` 都借不出，

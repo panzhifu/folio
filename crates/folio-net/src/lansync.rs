@@ -71,7 +71,6 @@ pub struct Auth {
 }
 
 /// `GET /manifest` 的响应：对面那台机器上**有副本可拉**的书。
-///
 /// 只带 `content_hash`、大小与书名。`hash` 就是请求 `/file` 用的键，路径由对端按自己的
 /// 数据库解 —— 书库目录在哪儿、副本叫什么名，都是各台自己的事，不该跨机说。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1044,6 +1043,7 @@ mod tests {
                     device_id: "dev-peer".into(),
                     exported_at: clock,
                     books,
+                    logical_books: BTreeMap::new(), resource_bundles: BTreeMap::new(),
                 },
                 seen: Mutex::new(Vec::new()),
                 pushed: Mutex::new(Vec::new()),

@@ -115,6 +115,50 @@ fn text_combine_pairs_digits_into_one_cell() {
     assert_eq!(plain[0].width, 40.0);
 }
 
+/// `text-combine: all rotated` 只给并格数字加逐片旋转角，邻居文字不转；
+/// 宽度、交叉偏移与命中几何同非旋转档一致。
+#[test]
+fn text_combine_rotated_sets_the_angle_only_on_grouped_digits() {
+    use crate::LineFragment;
+
+    let runs = |laid: &crate::Layout| {
+        laid.lines[0]
+            .fragments
+            .iter()
+            .filter_map(|frag| match frag {
+                LineFragment::Text(run) => Some(run.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let css = "body { writing-mode: vertical-rl } \
+               p { text-indent: 0; font-size: 20px; font-family: monospace; \
+                   white-space: nowrap; text-combine-upright: all rotated }";
+    let (_dom, laid) = typeset("<p class='p'>甲12乙</p>", css, 400.0);
+    let runs = runs(&laid);
+    let angles: Vec<Option<f32>> = runs.iter().map(|run| run.style.rotate_glyph).collect();
+    assert!(
+        angles.iter().any(|a| a.is_some()),
+        "并格数字该带旋转角：{angles:?}"
+    );
+    assert!(
+        angles.iter().any(|a| a.is_none()),
+        "邻居汉字不该转：{angles:?}"
+    );
+    // 竖排 rl：并格第二位沿交叉轴挪半格，据此认出两个数字片。
+    let grouped: Vec<_> = runs
+        .iter()
+        .filter(|run| run.cross_offset != 0.0)
+        .collect();
+    assert!(!grouped.is_empty(), "并格第二位该有交叉偏移");
+    assert!(
+        grouped
+            .iter()
+            .all(|run| run.style.rotate_glyph.is_some()),
+        "并格数字都转"
+    );
+}
+
 /// 并格只认 ASCII 数字，多字节汉字不能被按字节劈开。
 #[test]
 fn text_combine_keeps_multibyte_neighbours_intact() {
@@ -461,6 +505,27 @@ fn ruby_align_spreads_the_annotation_across_the_base() {
     }
 }
 
+/// 横排下 `inter-character` 降级为 over 的行为，与显式 `over` 一致：
+/// 注音仍叠在基字上方、回挪进容器，不伪造字间格几何。
+#[test]
+fn ruby_inter_character_falls_back_to_over_in_horizontal_writing() {
+    let css_over = format!("{} ruby {{ ruby-position: over }}", RUBY_CSS);
+    let css_inter = format!("{} ruby {{ ruby-position: inter-character }}", RUBY_CSS);
+    let (_, over) = typeset("<p>前<ruby>汉<rt>a</rt></ruby>后</p>", &css_over, 600.0);
+    let (_, inter) = typeset("<p>前<ruby>汉<rt>a</rt></ruby>后</p>", &css_inter, 600.0);
+    let note = |laid: &crate::Layout| {
+        let run = laid.lines[0]
+            .text_runs()
+            .find(|run| run.style.font_size == 10.0)
+            .expect("注音那一跑");
+        (run.x_offset, run.style.baseline_shift)
+    };
+    let a = note(&over);
+    let b = note(&inter);
+    assert_eq!(a.0, b.0, "横排 inter-character 走 over 的回挪");
+    assert_eq!(a.1, b.1, "抬升量也一致");
+}
+
 /// 回归门：《藩屏》里「《藩献记》作者」那种书名号串，前置的 `《` 不许把后面
 /// 一整块挤窄。此前 `《` 埋在 piece 内部被减半格，piece 的总宽从 60px 掉到 50px，
 /// 而绘制端按 shaping 的 advance 摆字形仍占 60px —— 下一个 piece 的 `》` 落点
@@ -505,4 +570,45 @@ fn a_right_closing_punctuation_keeps_its_full_advance_before_han() {
         })
         .collect();
     assert_eq!(widths, vec![60.0, 20.0, 40.0], "》 占满一格，后字才不压墨");
+}
+
+/// `list-style-image: url(...)` 把 marker 折成图片片：几何按 1em 方盒，
+/// 图源存进 marker，绘制层按 href 取字节；文字标记不动。
+#[test]
+fn a_list_item_with_an_image_marker_keeps_the_href_and_a_one_em_box() {
+    let (_, layout) = typeset(
+        "<ul><li>甲</li></ul>",
+        "li { list-style-image: url('/OEBPS/dot.png') }",
+        200.0,
+    );
+    let LineFragment::Marker(marker) = &layout.lines[0].fragments[0] else {
+        panic!("行首应是图片 marker");
+    };
+    assert_eq!(marker.image.as_deref(), Some("/OEBPS/dot.png"));
+    assert_eq!(marker.width, 16.0, "16px 字号的一格方盒");
+    assert_eq!(marker.ascent, 16.0);
+    assert!(marker.text.is_empty(), "图 marker 不产文字");
+    assert_eq!(layout.line_text(0), "甲", "图 marker 不进可见文本");
+}
+
+/// `position: sticky` 排完折出锚点，绘制期按滚动量算位移。
+#[test]
+fn sticky_anchor_follows_scroll_within_its_container() {
+    let (_, layout) = typeset(
+        "<div class='box'><p class='s'>标题</p><p>正文</p><p>正文</p></div>",
+        ".box { height: 100px } p { margin: 0; font-size: 10px } \
+         .s { position: sticky; top: 5px }",
+        300.0,
+    );
+    let anchor = layout.sticky.iter().find(|a| a.top.is_some()).expect("sticky 锚点");
+    assert_eq!(anchor.top, Some(5.0));
+    // 位移口径：min(max(scroll + top − static_y, 0), 包含块底约束)。
+    for scroll in [0.0, anchor.static_y, anchor.static_y + 20.0, 1000.0] {
+        let got = layout.sticky_shift(anchor, scroll);
+        let want = (scroll + 5.0 - anchor.static_y).clamp(
+            0.0,
+            (anchor.container_height - layout.blocks[anchor.block].height).max(0.0),
+        );
+        assert!((got - want).abs() < 0.01, "scroll={scroll} 的位移该是 {want}，实际 {got}");
+    }
 }

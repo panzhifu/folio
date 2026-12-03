@@ -322,9 +322,14 @@ fn platform_factory() -> Option<BackendFactory> {
     {
         Some(Arc::new(crate::windows::create))
     }
+    #[cfg(target_os = "macos")]
+    {
+        Some(Arc::new(crate::macos::create))
+    }
     #[cfg(not(any(
         all(target_os = "linux", not(target_env = "ohos")),
-        target_os = "windows"
+        target_os = "windows",
+        target_os = "macos"
     )))]
     {
         None

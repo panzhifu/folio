@@ -38,14 +38,28 @@ pub(super) fn push_pieces(
     orig: Range<usize>,
     style: StyleRef,
     size: usize,
+    rotated: bool,
 ) {
-    let run = collector.arena.get(style);
-    let font_size = run.map_or(0.0, |run| run.font_size);
+    let run = collector.arena.get(style).cloned();
+    let font_size = run.as_ref().map_or(0.0, |run| run.font_size);
+    let vertical_lr = run.as_ref().is_some_and(|run| run.vertical_lr);
     // 交叉轴正方向在 vertical-rl 是往左、在 vertical-lr 是往右；右侧数字要沿正方向摆。
-    let sign = if run.is_some_and(|run| run.vertical_lr) {
-        1.0
+    let sign = if vertical_lr { 1.0 } else { -1.0 };
+    // 旋转变体只转并格组里的字：为它们准备一份带 rotate_glyph 的 style，
+    // 走现成的 RowUnit → GlyphRun → paint_glyph_rotated 通道（命中仍按 advance 几何）。
+    let rotated_style = if rotated {
+        run.as_ref().map(|run| {
+            let mut r = run.clone();
+            r.rotate_glyph = Some(if vertical_lr {
+                -std::f32::consts::FRAC_PI_2
+            } else {
+                std::f32::consts::FRAC_PI_2
+            });
+            r
+        })
+        .map(|r| collector.arena.intern(r))
     } else {
-        -1.0
+        None
     };
     let text = collector.text[norm.clone()].to_string();
     let groups = combine_groups::groups(&text, size);
@@ -54,10 +68,14 @@ pub(super) fn push_pieces(
         let len = ch.len_utf8();
         let norm_start = norm.start + rel;
         let current = active.filter(|(range, _)| norm_start < range.end);
-        let (x_offset, cross_offset) = if let Some((_, index)) = current {
+        let in_group = current.is_some()
+            || groups
+                .iter()
+                .any(|range| range.start == norm_start && norm_start < range.end);
+        let (x_offset, cross_offset) = if let Some((range, index)) = current {
             let dx = -font_size * index as f32;
             let dc = sign * font_size * (0.5 + (index - 1) as f32);
-            active = Some((current.unwrap().0, index + 1));
+            active = Some((range, index + 1));
             (dx, dc)
         } else if let Some(range) = groups
             .iter()
@@ -80,7 +98,7 @@ pub(super) fn push_pieces(
             node,
             norm: norm_start..norm_start + len,
             orig: piece_orig,
-            style,
+            style: if in_group { rotated_style.unwrap_or(style) } else { style },
             x_offset,
             cross_offset,
         });

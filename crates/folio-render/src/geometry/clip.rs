@@ -19,6 +19,16 @@ pub struct ClipRect {
     pub y1: f32,
 }
 
+/// `overflow: scroll|auto` 的滚动容器描述。排版期记录边框盒（scrollport）与其中
+/// 可见行的范围；UI 层据此按容器管理 `scrollTop`，绘制/命中加同一份偏移。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollPort {
+    /// 挂着滚动容器的块下标（`blocks`）。
+    pub block: usize,
+    /// 容器边框盒（章内物理坐标），只在这一块内滚。
+    pub rect: ClipRect,
+}
+
 impl ClipRect {
     pub fn unbounded() -> Self {
         Self {
@@ -180,6 +190,19 @@ impl Layout {
     pub fn fold_clips(&mut self, styles: &StyledDom) {
         self.line_clips = (0..self.lines.len())
             .map(|line| self.clip_rect(line, styles))
+            .collect();
+        // scroll/auto 的容器短表：与裁剪框同一份样式判断，只收真正能滚的那两档。
+        use folio_format::css::computed::Overflow;
+        self.scroll_ports = (0..self.blocks.len())
+            .filter_map(|i| {
+                let style = styles.get(self.blocks[i].node)?;
+                if !matches!(style.overflow_x, Overflow::Scroll | Overflow::Auto)
+                    && !matches!(style.overflow_y, Overflow::Scroll | Overflow::Auto)
+                {
+                    return None;
+                }
+                self.own_clip_rect(i, styles).map(|rect| ScrollPort { block: i, rect })
+            })
             .collect();
     }
 

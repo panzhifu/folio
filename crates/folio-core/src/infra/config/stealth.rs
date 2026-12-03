@@ -51,8 +51,11 @@ pub struct Stealth {
     pub always_on_top: bool,
     /// 老板键用最小化隐藏；不支持原生无痕隐藏的平台走这条。
     pub hide_by_minimize: bool,
-    /// 应用内切换快捷键。全局热键尚未实现，不把不可承诺的能力写进默认值。
+    /// 应用内切换快捷键（应用有焦点时生效）。跨应用全局热键当前不可证实，
+    /// 不把不可承诺的能力写进默认值；改键在下次启动时生效。
     pub toggle_key: String,
+    /// 应用内「老板键」隐藏快捷键，同上。
+    pub hide_key: String,
 }
 
 impl Default for Stealth {
@@ -64,6 +67,7 @@ impl Default for Stealth {
             always_on_top: false,
             hide_by_minimize: true,
             toggle_key: "cmd-alt-s".into(),
+            hide_key: "cmd-alt-h".into(),
         }
     }
 }
@@ -83,6 +87,10 @@ impl Stealth {
         self.toggle_key = self.toggle_key.trim().to_string();
         if self.toggle_key.is_empty() {
             self.toggle_key = Self::default().toggle_key;
+        }
+        self.hide_key = self.hide_key.trim().to_string();
+        if self.hide_key.is_empty() {
+            self.hide_key = Self::default().hide_key;
         }
         self
     }

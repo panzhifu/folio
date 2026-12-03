@@ -83,3 +83,22 @@ pub struct RowUnit {
     /// 竖排 `text-orientation: sideways` 的字形旋转角（弧度）；只转墨迹。
     pub rotate_glyph: Option<f32>,
 }
+
+/// 把 `list-style-image` 的 marker 折成图片片：几何按 1em 方盒，
+/// 绘制层按 href 复用正文图的 decode_request 链。放在这一文件只是替
+/// `chapter_layout.rs` 守住行数基线，逻辑仍属 marker 的排版→绘制桥。
+pub(super) fn marker_image(marker: &folio_core::layout::MarkerRun, row_x: f32) -> super::RowImage {
+    use crate::ui::foundation::images::ObjectFit;
+    super::RowImage {
+        x: row_x + marker.offset,
+        width: marker.width,
+        height: marker.ascent + marker.descent,
+        baseline_shift: -marker.descent,
+        href: marker.image.clone().unwrap_or_default(),
+        node: marker.node,
+        fit: ObjectFit::Contain,
+        hidden: false,
+        opacity: 1.0,
+        position: Default::default(),
+    }
+}

@@ -117,6 +117,42 @@ fn hex(byte: u8) -> Option<u8> {
 ///
 /// **公开是刻意的**：同一句话有三种写法位置 —— 外链样式表、章内那块 `<style>`、
 /// 元素上的 `style="…"`。三者必须折成**同一个形状**，否则图片索引与字体表按容器路径
+/// CSS 资源 URL 的转义解码：`\20`（十六进制，最多 6 位）、`\` + 单字符。
+/// 只用于资源路径（不处理字符串字面量的语义），捕获侧与阅读侧共用同一份口径，
+/// 免得文件冻结成 `fig a.png`、查找却仍按 `fig\20a.png` 去问。
+pub fn css_unescape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        let mut hex = String::new();
+        while let Some(&next) = chars.peek()
+            && next.is_ascii_hexdigit() && hex.len() < 6
+        {
+            hex.push(next);
+            chars.next();
+        }
+        if hex.is_empty() {
+            // 反斜杠 + 单个字符（含转义的空白/引号），原样取后一个字符。
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+        } else if let Ok(code) = u32::from_str_radix(&hex, 16) {
+            if let Some(decoded) = char::from_u32(code) {
+                out.push(decoded);
+            }
+        }
+        // 一个可选的结尾空白由 CSS 转义语法吞掉。
+        if chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+    }
+    out
+}
+
 /// 精确查时，只有一路查得到（哈利波特的七张册扉页正是断在第三种上：
 /// `<body style="background: url(../Images/v2.jpg)">`）。既然只允许一个答案，
 /// 就只允许一个函数，宿主与引擎各折一遍迟早会漂。
@@ -138,19 +174,21 @@ pub fn absolutize_css_urls(css: &str, base_dir: &str) -> String {
             return out;
         };
         let token_end = open + close + 1; // 整个 `url(…)` 函数 token 的结束（不含）
-        let inner = rest[open..open + close]
-            .trim()
-            .trim_matches(|c| c == '"' || c == '\'')
-            .trim();
+        let inner = css_unescape(
+            rest[open..open + close]
+                .trim()
+                .trim_matches(|c| c == '"' || c == '\'')
+                .trim(),
+        );
         // `url(` 之前的部分先抄走；`url(` 本身**不能**跟着抄，否则改写会变成
         // `url(url("解出来的路径")` —— 括号一下就不配对了。
         out.push_str(&rest[..start]);
-        if inner.is_empty() || crate::css::is_remote(inner) {
+        if inner.is_empty() || crate::css::is_remote(&inner) {
             // 远程与空的都原样留着：一期不取外部字体，也不假装取过。
             out.push_str(&rest[start..token_end]);
         } else {
             out.push_str("url(\"");
-            out.push_str(&resolve_href(base_dir, inner));
+            out.push_str(&resolve_href(base_dir, &inner));
             out.push_str("\")");
         }
         rest = &rest[token_end..];
@@ -212,5 +250,21 @@ mod percent_tests {
             let encoded = format!("%{byte:02X}");
             assert_eq!(percent_decode(&encoded), String::from_utf8_lossy(&[byte]));
         }
+    }
+}
+
+#[cfg(test)]
+mod css_escape_tests {
+    use crate::href::{absolutize_css_urls, css_unescape};
+
+    #[test]
+    fn escaped_urls_are_decoded_before_resolution() {
+        assert_eq!(css_unescape(r"fig\20 a.png"), "fig a.png");
+        assert_eq!(css_unescape(r"\41.png"), "A.png");
+        let css = r#"p{background:url(fig\20 a.png)}"#;
+        assert_eq!(
+            absolutize_css_urls(css, "OEBPS/css/"),
+            "p{background:url(\"OEBPS/css/fig a.png\")}"
+        );
     }
 }

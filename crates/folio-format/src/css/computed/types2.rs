@@ -49,6 +49,25 @@ pub enum TextCombine {
     All,
     /// `digits <2-4>`：按声明位数成组。
     Digits(u8),
+    /// `all rotated` / `digits <n> rotated`：并格数字在竖排里转成直立（CSS 旋转变体）。
+    /// 组大小仍按 `all`=2、`digits n`=n，字形只转墨迹，命中仍按一格。
+    AllRotated,
+    DigitsRotated(u8),
+}
+
+impl TextCombine {
+    /// 这一档每组几个字；`None` 为 0。
+    pub fn group_size(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::All | Self::AllRotated => 2,
+            Self::Digits(n) | Self::DigitsRotated(n) => n,
+        }
+    }
+    /// 并格数字是否要走旋转变体。
+    pub fn rotated(self) -> bool {
+        matches!(self, Self::AllRotated | Self::DigitsRotated(_))
+    }
 }
 
 /// `font-kerning`：OpenType `kern` 特性的三档。
@@ -263,7 +282,7 @@ pub enum SvgLineJoin {
 /// （包括 `relative` 盒）里的绝对定位元素仍然按这一章摆。
 ///
 /// [`Self::Relative`] 那一档见 [`Positioning::Relative`]：流内整体位移，不脱流。
-/// `sticky` 判不认识 —— 它要的是滚动状态，不是排版这一层的事。
+/// [`Self::Sticky`] 那一档见 [`Positioning::Sticky`]：流内正常排，绘制期按滚动偏移粘住。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Positioning {
     #[default]
@@ -277,6 +296,9 @@ pub enum Positioning {
     /// 偏移的取用规则、百分比基准与不跟着挪的那几路，全写在 `layout::collect` 的
     /// `shift_relative`。
     Relative,
+    /// `position: sticky`：流内照常占位，绘制期在包含块的可滚范围内按 `top` / `bottom`
+    /// 把盒粘到视口边。排版层只记锚点，位移由阅读视图按真实滚动量算，保证命中同源。
+    Sticky,
 }
 
 /// `vertical-align` 的**表格格**那一档：格里的内容在行高里贴哪一边。
@@ -382,13 +404,50 @@ impl RubyAlign {
 /// `over`（初值，中文/日文书里的常态）排在字上方，`under` 排在字下方 —— 两侧的行盒都照
 /// 同一式子长高，所以 `under` 的代价只是符号相反。
 ///
-/// `inter-character`（竖排里排在字侧的上一格，用于假名注音的另一种摆法）不收：它要的是
-/// 「沿字轴错开半格」的另一套几何，本机语料 0 处。
+/// `inter-character`（竖排里排在基字右侧的字间格）现在也收：它要的是「沿字轴错开一格」
+/// 的另一套几何，排版层在 `wrap::push_ruby` 里单独折。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RubyPosition {
     #[default]
     Over,
     Under,
+    InterCharacter,
+}
+
+/// `font-variant-caps` 的五档（可继承）。
+///
+/// `small-caps` / `all-small-caps` 走排版层「等字节大写 + 0.8 字号」近似；
+/// `petite-caps` / `all-petite-caps` 走同一套近似的更小档（0.65 字号），
+/// `unicase` / `titling-caps` 暂按 `small-caps` 近似。字体带 `smcp`/`pcap` 特性时
+/// 由 `font_features` 通道叠加，度量与绘制同源。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum FontVariantCaps {
+    #[default]
+    Normal,
+    SmallCaps,
+    AllSmallCaps,
+    PetiteCaps,
+    AllPetiteCaps,
+    Unicase,
+    TitlingCaps,
+}
+
+impl FontVariantCaps {
+    /// 是否需要把文本换成大写近似（原文不动，字符数不变）。
+    pub fn uppercases(self) -> bool {
+        !matches!(self, Self::Normal | Self::TitlingCaps)
+    }
+    /// 近似用的字号倍率；`petite` 档更小。
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::PetiteCaps | Self::AllPetiteCaps => 0.65,
+            _ => 0.8,
+        }
+    }
+    /// 是否把原本的大写也降成小型大写（`all-*` / `unicase`）。
+    pub fn lowercases_uppercase(self) -> bool {
+        matches!(self, Self::AllSmallCaps | Self::AllPetiteCaps | Self::Unicase)
+    }
 }
 
 /// `white-space`：源码空白怎么折叠、保留，以及段内能不能软折行。

@@ -114,3 +114,21 @@ pub(super) fn apply_white_space(style: &mut ComputedStyle, value: &str) -> bool 
         _ => false,
     }
 }
+
+/// `list-style-image`：`none` 清掉图源，`url()` 存容器绝对路径，其余判不认识。
+pub(super) fn apply_list_style_image(
+    style: &mut ComputedStyle,
+    value: &str,
+    parse_url: impl FnOnce(&str) -> Option<String>,
+) -> bool {
+    let word = value.trim();
+    if word.eq_ignore_ascii_case("none") {
+        style.list_style_image = None;
+        true
+    } else if let Some(href) = parse_url(word) {
+        style.list_style_image = Some(href);
+        true
+    } else {
+        false
+    }
+}

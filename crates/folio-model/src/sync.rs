@@ -49,6 +49,47 @@ pub struct Snapshot {
     pub exported_at: i64,
     #[serde(default)]
     pub books: BTreeMap<String, BookSnapshot>,
+    /// v2 跨设备版本关系（advisory hint）：逻辑书 UUID → 它的各修订。
+    /// 旧设备会忽略这些未知字段；`books` 仍按 content_hash 分桶、合并规则不变。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub logical_books: BTreeMap<String, LogicalBookHint>,
+    /// v2 资源 bundle 描述：bundle_id → 一组随书冻结的资源。仅为提示，
+    /// 不同步文件本体（v1 跳过 resource_hash 的行为不变）。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resource_bundles: BTreeMap<String, ResourceBundleHint>,
+}
+
+/// 一台设备上某本逻辑书的一组修订提示。rev_no/index_generation 是本机坐标，
+/// 必须和 content_hash/resource_hash 一起看，不能单独当跨设备版本。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogicalBookHint {
+    pub revisions: Vec<RevisionHint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevisionHint {
+    pub content_hash: String,
+    pub rev_no: u32,
+    pub index_generation: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_hash: Option<String>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceBundleHint {
+    pub book_uuid: String,
+    pub main_hash: String,
+    pub resource_hash: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<BundleFileHint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BundleFileHint {
+    pub path: String,
+    pub hash: String,
+    pub size: u64,
 }
 
 impl Snapshot {
@@ -58,6 +99,8 @@ impl Snapshot {
             device_id: device_id.into(),
             exported_at,
             books: BTreeMap::new(),
+            logical_books: BTreeMap::new(),
+            resource_bundles: BTreeMap::new(),
         }
     }
 

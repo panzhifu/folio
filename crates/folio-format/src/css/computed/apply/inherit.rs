@@ -16,8 +16,9 @@ pub(crate) fn inherit_from(parent: &ComputedStyle) -> ComputedStyle {
         font_weight: parent.font_weight,
         font_italic: parent.font_italic,
         font_stretch: parent.font_stretch,
+        font_width: parent.font_width,
         // `font-variant` 在 CSS 里可继承：书里常在 `<body>` 或整段上写一次。
-        small_caps: parent.small_caps,
+        font_variant_caps: parent.font_variant_caps,
         font_family: parent.font_family.clone(),
         font_families: parent.font_families.clone(),
         // 字体的三个 OpenType 开关在 CSS 里都**可继承**：书里通常在 `<body>` 上写一次
@@ -71,6 +72,7 @@ pub(crate) fn inherit_from(parent: &ComputedStyle) -> ComputedStyle {
         // 每一个 `<li>` 上的（浏览器 UA 表写的是 `ol { list-style-type: decimal }`）。
         list_style_type: parent.list_style_type,
         list_style_position_inside: parent.list_style_position_inside,
+        list_style_image: parent.list_style_image.clone(),
         // `hyphens` 在 CSS 里可继承，写法与 `word_spacing` 同一档：书里通常在
         // `<body>` 或 `html` 上声明一次「这本书不许在连字符处断行」。
         hyphens: parent.hyphens,

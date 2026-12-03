@@ -71,8 +71,11 @@ pub(in crate::ui::features::settings) fn stealth_page(cx: &App) -> Page {
                     )
                     .description(tr(cx, "field.stealth_toggle_key.desc"))
                     .keywords(&["key", "shortcut", "快捷键", "切换"]),
-                    Row::info(tr(cx, "field.stealth_hide_key"), "cmd-alt-h / ctrl-alt-h")
-                        .description(tr(cx, "field.stealth_hide_key.desc"))
+                    Row::info(
+                        tr(cx, "field.stealth_hide_key"),
+                        SharedString::from(ConfigHolder::stealth(cx).hide_key.clone()),
+                    )
+                    .description(tr(cx, "field.stealth_hide_key.desc"))
                         .keywords(&["boss", "key", "快捷键", "老板键", "隐藏"]),
                 ],
             ),

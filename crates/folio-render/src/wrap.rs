@@ -17,10 +17,7 @@ mod atomic;
 mod combine;
 mod text_ops;
 mod vertical_align;
-use text_ops::{small_caps_upper, transform_text};
-
-/// `font-variant: small-caps` 的小写字号比例；整段乘这个数，不逐字分档。
-const SMALL_CAPS_SCALE: f32 = 0.8;
+use text_ops::{small_caps_map, transform_text};
 
 /// 注音与基字之间的缝，按容器字号折算；0.08 em 是「贴字」那一档。
 const RUBY_GAP_EM: f32 = 0.08;
@@ -742,7 +739,7 @@ impl<'a> Collector<'a> {
         if let Some(size) = run.and_then(|run| combine_groups::group_size(run.text_combine))
             && norm.len() == orig.len()
         {
-            combine::push_pieces(self, node, norm, orig, style, size);
+            combine::push_pieces(self, node, norm, orig, style, size, run.is_some_and(|r| r.text_combine.rotated()));
             return;
         }
         if norm.len() != orig.len() {
@@ -810,12 +807,13 @@ impl<'a> Collector<'a> {
                 .get(style)
                 .and_then(|run| transform_text(src, run.text_transform));
             let src = transformed.as_deref().unwrap_or(src);
-            // `font-variant: small-caps`：原文换成 uppercase（等字节长度才换），
-            // 这一段字号乘 0.8。DOM 里那份原文不动 —— 选区与复制读的是它。
+            // `font-variant` 的 caps 档：按档位把文本换成等长大写（all 档连大写一起降），
+            // 这一段字号乘档位倍率。DOM 里那份原文不动 —— 选区与复制读的是它。
             let mut upper = None;
             let mut style = style;
-            if self.arena.get(style).is_some_and(|run| run.small_caps)
-                && let Some(text) = small_caps_upper(src)
+            if let Some(caps) = self.arena.get(style).map(|run| run.font_variant_caps)
+                && caps.uppercases()
+                && let Some(text) = small_caps_map(src, caps.lowercases_uppercase())
             {
                 upper = Some(text);
                 let mut run = self
@@ -823,7 +821,7 @@ impl<'a> Collector<'a> {
                     .get(style)
                     .cloned()
                     .expect("push_node 收到的 style 一定已在 arena 里");
-                run.font_size = (run.font_size * SMALL_CAPS_SCALE).max(1.0);
+                run.font_size = (run.font_size * caps.scale()).max(1.0);
                 style = self.arena.intern(run);
             }
             let src = upper.as_deref().unwrap_or(src);
@@ -959,15 +957,14 @@ impl<'a> Collector<'a> {
             return false;
         }
         // 容器的这几格决定这一趟怎么折；`intern_style` 走的是同一份样式表。
-        let (align, under, rtl, gap) = {
-            let container = self.styles.get(node).unwrap_or(&DEFAULT_STYLE);
-            (
-                container.ruby_align,
-                container.ruby_position == RubyPosition::Under,
-                container.direction.is_rtl(),
-                container.font_size * RUBY_GAP_EM,
-            )
-        };
+        let container = self.styles.get(node).unwrap_or(&DEFAULT_STYLE);
+        let (align, ruby_position, rtl, gap, vertical) = (
+            container.ruby_align, container.ruby_position, container.direction.is_rtl(),
+            container.font_size * RUBY_GAP_EM, container.writing_mode.is_vertical(),
+        );
+        let under = ruby_position == RubyPosition::Under;
+        // inter-character 只在竖排成立；横排按 over 降级。
+        let inter_char = ruby_position == RubyPosition::InterCharacter && vertical;
         let own = self.intern_style(node);
         self.ruby_depth += 1;
 
@@ -1017,20 +1014,19 @@ impl<'a> Collector<'a> {
             note_bottom = note_bottom.max(descent - run.baseline_shift);
         }
         // 抬升量按「注音的下沿落在基字上沿之上、中间留一道缝」定：这样两头的字形都不咬。
-        let rise = if under {
-            -(base_bottom + gap + note_top)
-        } else {
-            base_top + gap + note_bottom
-        };
+        // inter-character 不叠在基字上下，而是占基字右侧一个独立字格 —— 不抬升。
+        let rise = if inter_char { 0.0 } else if under { -(base_bottom + gap + note_top) } else { base_top + gap + note_bottom };
 
-        // 前进量：容器取较宽那一条，差值挂在基字末字上（表里的数只有这一处动）。
+        // 前进量：普通注音取较宽那一条，差值挂基字末字；inter-character 把注音当独立字格，
+        // 容器前进量 = 基字宽 + 注音宽，两段各自占自己的格，不回挪。
         let base_width: f32 = self
             .widths
             .get(base_start..base_end)
             .map_or(0.0, |slice| slice.iter().sum());
-        let container = base_width.max(note_width);
+        let container = if inter_char { base_width + note_width } else { base_width.max(note_width) };
         let extra = container - base_width;
-        if extra > 0.0
+        if !inter_char
+            && extra > 0.0
             && let Some(last) = self.text[base_start..base_end].char_indices().next_back()
         {
             self.widths[base_start + last.0] += extra;
@@ -1041,14 +1037,14 @@ impl<'a> Collector<'a> {
         let extra_gap = align.inter_char_gap(container, note_width, gap_count);
         let leading = align.flow_offset(container, note_width, gap_count);
         let back = container - leading;
-        let offset = if rtl { back } else { -back };
+        let offset = if inter_char { 0.0 } else if rtl { back } else { -back };
         let end = self.pieces.len();
         for index in note_pieces..end {
             let Some(mut shifted) = self.arena.get(self.pieces[index].style).cloned() else {
                 continue;
             };
             shifted.baseline_shift += rise;
-            shifted.letter_spacing += extra_gap;
+            if !inter_char { shifted.letter_spacing += extra_gap; }
             let style = self.arena.intern(shifted);
             let piece = &mut self.pieces[index];
             piece.style = style;

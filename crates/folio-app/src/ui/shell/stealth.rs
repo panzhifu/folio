@@ -4,6 +4,7 @@ use gpui_kit::actions;
 use gpui_kit::{App, Context, KeyBinding, Subscription, Window};
 
 use super::AppShell;
+use crate::ui::services::config::ConfigHolder;
 use crate::ui::services::stealth as stealth_service;
 
 actions!(folio_shell, [ToggleStealth, BossHide, RestoreFromHide,]);
@@ -17,8 +18,24 @@ pub(super) fn observe_activation(window: &mut Window, cx: &mut Context<AppShell>
     })
 }
 
-/// 应用内快捷键。跨应用全局热键当前不可证实，不假装绑定成功。
+/// 应用内快捷键（应用有焦点时生效）。跨应用全局热键当前不可证实，不假装绑定成功。
+/// 键位来自配置：读者改 `stealth.toggle_key` / `hide_key` 后下次启动生效；
+/// 配置里的键串非法时跳过那一条，保留下面两个跨平台的 cmd/ctrl 别名兜底。
 pub(super) fn bind_keys(cx: &mut Context<AppShell>) {
+    let toggle = ConfigHolder::stealth(cx).toggle_key;
+    let hide = ConfigHolder::stealth(cx).hide_key;
+    let mut bindings = Vec::new();
+    for (key, action) in [
+        (&toggle, Box::new(ToggleStealth) as Box<dyn gpui_kit::Action>),
+        (&hide, Box::new(BossHide) as Box<dyn gpui_kit::Action>),
+    ] {
+        if let Ok(binding) = KeyBinding::load(key, action, None, true, None, cx) {
+            bindings.push(binding);
+        }
+    }
+    cx.bind_keys(bindings);
+    // cmd/ctrl 两个形态都绑：macOS 用 cmd，Windows/Linux 用 ctrl，
+    // 配置改键后这两个别名仍在，避免把读者锁在单一平台形态里。
     cx.bind_keys([
         KeyBinding::new("cmd-alt-s", ToggleStealth, None),
         KeyBinding::new("ctrl-alt-s", ToggleStealth, None),

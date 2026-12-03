@@ -12,6 +12,7 @@ pub use crate::href::{
     absolutize_css_urls, asset_href, dir_of, fragment_of, percent_decode, resolve_href,
 };
 
+pub mod cfi;
 pub mod char_class;
 pub mod dom;
 pub mod error;

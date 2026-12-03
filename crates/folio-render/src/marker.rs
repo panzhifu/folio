@@ -27,6 +27,21 @@ pub(super) fn marker_offset(
     }
 }
 
+/// `::marker` 的几何：文字按文本量，图按 1em 方盒（排版层不解码资源）。
+pub(super) fn marker_metrics(
+    text: Option<&str>,
+    image: bool,
+    run: &crate::font::RunStyle,
+    measure: &dyn crate::ports::Measure,
+) -> (f32, f32, f32) {
+    if image {
+        (run.font_size, run.font_size, 0.0)
+    } else {
+        let metrics = measure.run_metrics(text.unwrap_or(""), &run.font, run.font_size);
+        (metrics.width, metrics.ascent, metrics.descent)
+    }
+}
+
 /// 第 `index` 项（**1 起**）的标记文字。`None` = 一个字符都不画。
 ///
 /// 两种情形给 `None`：作者写了 `list-style-type: none`，以及这一项落在表外又实在

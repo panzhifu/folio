@@ -8,8 +8,8 @@ use std::sync::Arc;
 use super::ports::Measure;
 use folio_format::css::computed::{
     Color, ComputedStyle, DecorationStyle, EmphasisPosition, EmphasisStyle, FontSmoothing,
-    FontStretch, TextCombine, TextShadow, TextStroke, TextTransform, Transform, Visibility,
-    WritingMode,
+    FontStretch, FontVariantCaps, TextCombine, TextShadow, TextStroke, TextTransform, Transform,
+    Visibility, WritingMode,
 };
 
 fn hash_length<H: std::hash::Hasher>(length: folio_format::css::computed::Length, state: &mut H) {
@@ -48,6 +48,8 @@ pub struct FontKey {
     pub italic: bool,
     /// `font-stretch` 字面宽度档；进键保证量宽与绘制同源。
     pub stretch: FontStretch,
+    /// `font-stretch` 的原始百分比（f32 bits）；可变字体按此坐标 shaping/光栅。
+    pub width: Option<u32>,
     /// `font-kerning` / `font-feature-settings` / `text-rendering` 折成的 OpenType
     /// 特性表。进键是因为它会改 shaping 的**前进量**：量宽与绘制必须拿同一份，
     /// 否则断行按 A 算、屏上按 B 画。
@@ -62,6 +64,7 @@ impl FontKey {
             weight: style.font_weight,
             italic: style.font_italic,
             stretch: style.font_stretch,
+            width: style.font_width,
             features: style.shaping_features().into(),
         }
     }
@@ -93,10 +96,9 @@ pub struct RunStyle {
     pub font_size: f32,
     /// 倍数，不是像素。
     pub line_height: f32,
-    /// `font-variant: small-caps`。文本在收集阶段已经换成 uppercase、字号乘了
-    /// [`SMALL_CAPS_SCALE`]；这一格留着是给绘制与命中的旁路读（例如将来要按原始
-    /// 大小写画不同字形时）。原文仍在 DOM 里，选区与复制不受影响。
-    pub small_caps: bool,
+    /// `font-variant` 的 caps 档。文本在收集阶段已经换成 uppercase、字号按档位缩放；
+    /// 这一格留着是给绘制与命中的旁路读。原文仍在 DOM 里，选区与复制不受影响。
+    pub font_variant_caps: FontVariantCaps,
     pub color: Option<Color>,
     /// 每个空格之后额外加的宽度（px），来自 CSS 的 `word-spacing`。
     pub word_spacing: f32,
@@ -159,7 +161,7 @@ impl std::hash::Hash for RunStyle {
         // 而样式值来自层叠结果、不会是 NaN（分母已在计算处兜底）。
         self.font.hash(state);
         self.font_size.to_bits().hash(state);
-        self.small_caps.hash(state);
+        self.font_variant_caps.hash(state);
         self.line_height.to_bits().hash(state);
         self.color.hash(state);
         self.word_spacing.to_bits().hash(state);
@@ -273,7 +275,7 @@ impl RunStyle {
         Self {
             font: Arc::new(FontKey::of(style)),
             font_size: style.font_size,
-            small_caps: style.small_caps,
+            font_variant_caps: style.font_variant_caps,
             line_height: style.line_height,
             color: style.color,
             word_spacing: style.word_spacing.max(0.0),

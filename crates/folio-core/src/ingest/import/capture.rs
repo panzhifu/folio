@@ -190,6 +190,21 @@ pub(super) fn safe_name(name: &str) -> String {
     }
 }
 
+/// srcset 的候选 URL：把每个本地候选都冻结（HTML 字节与 srcset 原样保留，
+/// 渲染侧只读 `src`，不读 srcset），远程与 data 候选交给 `local_reference` 跳过。
+/// 不按描述符挑选，避免改写主文件字节、改动内容 hash。
+fn srcset_refs(srcset: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_data = false;
+    for candidate in srcset.split(',') {
+        let first = candidate.trim_start().split_whitespace().next().unwrap_or("");
+        if in_data { in_data = false; continue; } // data: base64 的后续逗号段
+        if first.to_ascii_lowercase().starts_with("data:") { in_data = true; continue; }
+        if let Some(href) = local_reference(first) { out.push(href); }
+    }
+    out
+}
+
 fn html_refs(text: &str) -> Result<Vec<String>> {
     let dom = folio_format::dom::Dom::parse(text.as_bytes());
     let mut refs = Vec::new();
@@ -201,8 +216,8 @@ fn html_refs(text: &str) -> Result<Vec<String>> {
             if let Some(src) = dom.attr(id, "poster") {
                 refs.push(src.into());
             }
-            if dom.attr(id, "srcset").is_some() {
-                return Err(issue(Path::new("srcset"), "暂不支持冻结 srcset 多候选资源"));
+            if let Some(srcset) = dom.attr(id, "srcset") {
+                refs.extend(srcset_refs(srcset));
             }
         }
         if dom.tag_name(id) == Some("link")
@@ -328,11 +343,9 @@ fn local_reference(raw: &str) -> Option<String> {
     Some(folio_format::asset_href(raw))
 }
 
-/// 只枚举 url() 与 @import 字符串；未知转义明确拒绝，不把动态依赖冒充已冻结。
+/// 只枚举 url() 与 @import 字符串；转义按 folio-format 的 `css_unescape` 解，
+/// 与阅读侧 absolutize_css_urls 同一口径（冻结成什么名字就按什么名字查找）。
 fn css_refs(text: &str) -> Result<Vec<String>> {
-    if text.contains('\\') {
-        return Err(issue(Path::new("CSS"), "资源引用的 CSS 转义暂不支持冻结"));
-    }
     let bytes = text.as_bytes();
     let mut i = 0;
     let mut refs = Vec::new();
@@ -363,12 +376,13 @@ fn css_refs(text: &str) -> Result<Vec<String>> {
                 i += 1;
                 let start = i;
                 while i < bytes.len() && bytes[i] != quote {
+                    if bytes[i] == b'\\' && i + 1 < bytes.len() { i += 1; }
                     i += 1;
                 }
                 if i == bytes.len() {
                     return Err(issue(Path::new("CSS"), "未闭合 CSS 资源字符串"));
                 }
-                refs.push(text[start..i].into());
+                refs.push(folio_format::href::css_unescape(&text[start..i]));
                 i += 1;
             } else if url {
                 let start = i;
@@ -378,7 +392,7 @@ fn css_refs(text: &str) -> Result<Vec<String>> {
                 if i == bytes.len() {
                     return Err(issue(Path::new("CSS"), "未闭合 CSS url"));
                 }
-                refs.push(text[start..i].trim().into());
+                refs.push(folio_format::href::css_unescape(text[start..i].trim()));
                 i += 1;
             }
             continue;
@@ -387,6 +401,7 @@ fn css_refs(text: &str) -> Result<Vec<String>> {
             let quote = bytes[i];
             i += 1;
             while i < bytes.len() && bytes[i] != quote {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() { i += 1; }
                 i += 1;
             }
         }
@@ -449,6 +464,35 @@ mod tests {
             std::fs::read(captured.dir.join("font.otf")).unwrap(),
             b"font"
         );
+    }
+
+    /// srcset 的多个本地候选都冻结（HTML 字节与 srcset 原样保留，不改内容 hash），
+    /// 远程与 data 候选跳过。
+    #[test]
+    fn srcset_candidates_are_frozen_without_rewriting_the_html() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("book.html");
+        std::fs::write(&source, "<img src='a.png' srcset='a.png 1x, b.png 2x, data:image/png;base64,AAAA 3x, https://x/y.png 4x'>").unwrap();
+        std::fs::write(dir.path().join("a.png"), b"a").unwrap();
+        std::fs::write(dir.path().join("b.png"), b"b").unwrap();
+        let captured = capture(&source, &dir.path().join("staging"));
+        let files: Vec<super::ResourceFile> = serde_json::from_str(&captured.manifest).unwrap();
+        let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        assert!(names.contains(&"a.png") && names.contains(&"b.png"), "{names:?}");
+        assert_eq!(names.len(), 2, "远程与 data 不该冻结：{names:?}");
+    }
+
+    /// CSS 转义的 URL 与阅读侧 absolutize_css_urls 同一口径：冻结成真实文件名，
+    /// 不在 url() 里的反斜杠不再误伤整段 CSS。
+    #[test]
+    fn css_escapes_are_decoded_for_resource_capture() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("book.html");
+        std::fs::write(&source, r#"<style>p{background:url(fig\20 a.png); content:'a\b'}</style>"#).unwrap();
+        std::fs::write(dir.path().join("fig a.png"), b"icon").unwrap();
+        let captured = capture(&source, &dir.path().join("staging"));
+        let files: Vec<super::ResourceFile> = serde_json::from_str(&captured.manifest).unwrap();
+        assert!(files.iter().any(|f| f.path == "fig a.png"), "{:?}", files.iter().map(|f| &f.path).collect::<Vec<_>>());
     }
 
     #[test]

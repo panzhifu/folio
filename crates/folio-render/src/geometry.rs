@@ -13,8 +13,11 @@ use folio_format::dom::NodeId;
 use folio_format::metrics::Metric;
 
 mod clip;
+mod scroll;
 mod seed;
 pub use clip::ClipRect;
+pub use clip::ScrollPort;
+pub use scroll::StickyAnchor;
 use seed::neighbour_cell;
 pub use seed::{ColumnRule, DecorBackgroundImage, DecorPicture, DecorSeed};
 
@@ -84,6 +87,10 @@ pub struct MarkerRun {
     pub width: f32,
     pub ascent: f32,
     pub descent: f32,
+    /// `list-style-image: url(...)` 的图源（容器绝对路径）。`Some` 时这一枚 marker
+    /// 画图片而非文字：`text` 留空，几何按 `1em × 1em` 定（`::marker` 图无固定尺寸时的
+    /// 近似），绘制层按 href 复用正文图的 `decode_request` 链。
+    pub image: Option<String>,
     /// 相对**行首**的横向偏移。`outside`（我们唯一的摆法）把它挂在起始边之外：
     /// 横排是负数，RTL 是「行宽 + 间距」那样落到右边缘之外。
     pub offset: f32,
@@ -254,6 +261,11 @@ pub struct Layout {
     pub height: f32,
     /// 音频行短表（[`AudioRow`](crate::AudioRow)）：命中与绘制读这一份，不扫块表。
     pub audio_rows: Vec<crate::AudioRow>,
+    /// `position: sticky` 的绘制期锚点表。由 [`Self::assemble`] 从块表与样式折出；
+    /// 绘制与命中按当前滚动量算同一份 shift。
+    pub sticky: Vec<StickyAnchor>,
+    /// `overflow: scroll|auto` 的容器短表。UI 层按它把滚动分配给元素级 `scrollTop`。
+    pub scroll_ports: Vec<clip::ScrollPort>,
     /// 这一章是「整幅底图封面」：根上是 `cover` + 两轴 `no-repeat` 的整幅底图、作者用
     /// `height` / `min-height` 要它满一页、章里又没有正文。
     ///
@@ -329,6 +341,8 @@ impl Layout {
             column_rules: Vec::new(),
             line_clips: Vec::new(),
             audio_rows: Vec::new(),
+            sticky: Vec::new(),
+            scroll_ports: Vec::new(),
         };
         // 叠放性最后才折：那条判据问的是「沿推进轴的底边」，而那两个入口是 `Layout` 的
         // 方法（竖排的起点要按长条总长翻面，那份信息在 `self` 上）。

@@ -283,6 +283,7 @@ pub fn gpui_font(
             CssFontStretch::UltraExpanded => gpui_kit::FontStretch::UltraExpanded,
         },
         features: FontFeatures(Arc::new(key.features.to_vec())),
+        width: key.width,
     }
 }
 
@@ -471,7 +472,6 @@ pub struct GpuiMeasure {
     /// 这本书的内嵌字体，只用来补缺字形。见 [`gpui_font`]。
     faces: Arc<BookFonts>,
     /// 这台设备注册的字族名，供 [`gpui_font`] 判一个 CSS 家族能不能用。
-    ///
     /// `Arc` 是为了让 [`GpuiMeasure`] 可 `Clone`：它由 `texts.all_font_names()` 现算
     /// （整张字体表枚举 + 排序 + 去重），而度量器要被缓存起来反复用
     /// （见 `reader::Document::measure`），所以克隆一个指针而不是复制一份表。

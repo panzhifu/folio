@@ -9,8 +9,8 @@ mod values;
 use super::grid_areas::{apply_grid_area, apply_grid_areas};
 use border::apply_border;
 use enums::{
-    apply_flex_wrap, apply_grid_auto_flow, apply_list_style_position, apply_white_space,
-    apply_word_break,
+    apply_flex_wrap, apply_grid_auto_flow, apply_list_style_image, apply_list_style_position,
+    apply_white_space, apply_word_break,
 };
 pub(crate) use inherit::inherit_from;
 use values::*;
@@ -18,10 +18,10 @@ pub(crate) use values::{apply_in_cascade_order, parse_inline_style};
 
 use super::{
     AlignContent, AlignItems, BackgroundClip, BorderStyle, BoxSizing, CellVAlign, ComputedStyle,
-    DecorationStyle, Direction, Display, FlexDirection, Hyphens, InlineVAlign, JustifyContent,
-    JustifySelf, KNOWN_UNIMPLEMENTED, Length, ObjectFit, Overflow, Positioning, RubyAlign,
-    RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign, TextJustify, TextOrientation,
-    TextStroke, TextTransform, Visibility,
+    DecorationStyle, Direction, Display, FlexDirection, Hyphens, InlineVAlign,
+    JustifyContent, JustifySelf, KNOWN_UNIMPLEMENTED, Length, ObjectFit, Overflow, Positioning,
+    RubyAlign, RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign, TextJustify,
+    TextOrientation, TextStroke, TextTransform, Visibility,
 };
 use crate::css::Declaration;
 use crate::css::features;
@@ -29,8 +29,8 @@ use crate::css::value::{
     box_side_px, box_sides, edge_length, length_px, parse_baseline_shift, parse_bleed,
     parse_border_radius, parse_break_when, parse_clear, parse_color, parse_count, parse_decoration,
     parse_float, parse_font_family_list, parse_font_size, parse_font_weight, parse_line_height,
-    parse_list_style, parse_text_shadow, parse_text_stroke, parse_writing_mode, relative_weight,
-    set_edge, set_length, set_margin, set_min_length, set_px,
+    parse_list_style, parse_text_shadow, parse_text_stroke, parse_url_token, parse_writing_mode,
+    relative_weight, set_edge, set_length, set_margin, set_min_length, set_px,
 };
 
 #[inline]
@@ -300,7 +300,10 @@ pub(super) fn apply(
                     style.ruby_position = RubyPosition::Under;
                     true
                 }
-                // `inter-character` 要的是「沿字轴错开半格」的另一套几何，不收。
+                "inter-character" => {
+                    style.ruby_position = RubyPosition::InterCharacter;
+                    true
+                }
                 _ => false,
             }
         }
@@ -657,6 +660,10 @@ pub(super) fn apply(
             }
             "relative" => {
                 style.position = Positioning::Relative;
+                true
+            }
+            "sticky" => {
+                style.position = Positioning::Sticky;
                 true
             }
             _ => false,
@@ -1219,22 +1226,11 @@ pub(super) fn apply(
         // 这两个属性**本来就按初值在做**（`list-style-image: none` 无图源、
         // `list-style-position: outside` 标记挂在流动外）：效果等于默认行为才判接住。
         "font-variant" => features::apply_font_variant(style, value),
-        // 长写只收 `normal` 与两档小大写；近似同排版层（大写 + 0.8 字号）。
-        "font-variant-caps" => match value.to_ascii_lowercase().as_str() {
-            "normal" => {
-                style.small_caps = false;
-                true
-            }
-            "small-caps" | "all-small-caps" => {
-                style.small_caps = true;
-                true
-            }
-            _ => false,
-        },
+        "font-variant-caps" => features::apply_font_variant_caps(style, value),
         // OEB 1.x 的栏数（`columns` 的前身）。`1` 就是不分栏 —— 正是我们的行为；
         // 其余值要的是作者块级多栏，还没接。《西游记》2 个元素写的 `oeb-column-number: 1`。
         "oeb-column-number" => value.trim() == "1",
-        "list-style-image" => value.eq_ignore_ascii_case("none"),
+        "list-style-image" => apply_list_style_image(style, value, parse_url_token),
         "list-style-position" => apply_list_style_position(style, value),
         "list-style-type" => match parse_list_style(value) {
             Some(kind) => {
@@ -1256,8 +1252,10 @@ pub(super) fn apply(
                     continue;
                 }
                 let word = part.to_ascii_lowercase();
-                if word == "inside" || word == "outside" || word.starts_with("url(") {
+                if word == "inside" || word == "outside" {
                     recognized = true;
+                } else if let Some(href) = parse_url_token(part) {
+                    style.list_style_image = Some(href); recognized = true
                 } else {
                     return false;
                 }

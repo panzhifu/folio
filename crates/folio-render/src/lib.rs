@@ -22,9 +22,6 @@
 //! 取最后一个命中的盒子，就是真正拥有这些行的那个叶子块。
 //!
 //! 本层的已知取舍：
-//! - 不做父子外边距折叠：嵌套容器里首个子块的 top margin 会计入父高度，
-//!   比浏览器多一档空白，但不会重叠、也不会丢间距。
-//! - 行内图片不产出 run（M3 的后半）；负外边距按 0；`width` / `max-width` / `float` 未接入。
 //! - 嵌套元素自己的 `white-space` 不单独判断，整段按外层块的设置走（`pre` / `pre-wrap`
 //!   的空白保持与软折行策略已按外层块生效，行内换档仍按外层口径）。
 //! - 分片（[`fragment`]）在断点处**丢掉上下 margin**：第 N 页末行下面那段空白不会出现在
@@ -65,7 +62,7 @@ pub use font::{FontKey, RunStyle, StyleArena, StyleRef, cjk_latin_gap, has_cjk_l
 pub use geometry::{
     BlockBox, ClipRect, ColumnRule, DecorBackgroundImage, DecorPicture, DecorSeed, ImageRun,
     Justify, JustifyMode, Layout, LayoutOptions, LineBox, LineFragment, LineRun, MarkerRun,
-    StackMark,
+    ScrollPort, StackMark,
 };
 pub use key::{LayoutInputs, LayoutKey, METRICS_REV, content_hash, quantize_px};
 pub use page::{Page, PageList};
@@ -319,7 +316,8 @@ fn layout_inner(
         }
     }
     out.audio_rows = ctx.audio_rows;
-    // `overflow` 的裁剪框与样式同源，排完折一次；之后命中/选区/绘制只读这张表。
+    // sticky 锚点与裁剪框都与样式同源，排完各折一次；之后绘制/命中只读这两张表。
+    out.fold_sticky(styles);
     out.fold_clips(styles);
     // 层叠序：每条行沿 owner 的祖先链找最近的层叠上下文，取 z。绘制侧按它重排谁盖住谁；
     // 正文源序、命中与分页一律不变。全部为 0 时零回归。

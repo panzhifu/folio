@@ -20,7 +20,12 @@ pub(in crate::ui::features::reader) enum Mark {
     Wave(Bounds<Pixels>, Hsla),
     /// 带文字笔记那一条的**便签图标**：落在这一片标记的左下角（末行的左端、行盒下缘之内），
     /// 表明这一段下面还有读者的笔记。`bounds` 是图标的外盒，颜色取那条批注的实色（不压透明度）。
-    Note(Bounds<Pixels>, Hsla),
+    /// 第三格是它所属批注的身份（章号 + 归一化区间），绘制时据此登记独立命中区。
+    Note(
+        Bounds<Pixels>,
+        Hsla,
+        Option<(usize, std::ops::Range<usize>, i64)>,
+    ),
 }
 
 /// 画一条痕迹。`origin` 是承载它的元素在窗口里的原点 —— 矩形是元素局部坐标，
@@ -36,7 +41,7 @@ pub(in crate::ui::features::reader) fn paint_mark(
     match mark {
         Mark::Quad(rect, color) => window.paint_quad(fill(*rect + origin, *color)),
         Mark::Wave(rect, color) => paint_wave(*rect + origin, *color, window),
-        Mark::Note(rect, color) => paint_note(*rect + origin, *color, window),
+        Mark::Note(rect, color, _) => paint_note(*rect + origin, *color, window),
     }
 }
 

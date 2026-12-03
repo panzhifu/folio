@@ -4,8 +4,8 @@
 //! 的几何，也不是层叠本身，单放一间更好读。
 
 use super::computed::{
-    ColumnFill, ComputedStyle, Cursor, FontKerning, FontSmoothing, FontStretch, TextCombine,
-    TextRendering,
+    ColumnFill, ComputedStyle, Cursor, FontKerning, FontSmoothing, FontStretch, FontVariantCaps,
+    TextCombine, TextRendering,
 };
 use super::value::edge_px;
 
@@ -36,10 +36,14 @@ const EAST_ASIAN_INITIAL: &[(&str, u32)] = &[
 /// 简写里每个关键字所属的族与互斥组；同族同组写两个关键字即整条作废。
 ///
 /// 族编号 0=caps、1=ligatures、2=numeric、3=east-asian。只列这里的关键字；
-/// 排版层还兑现不了的 caps 档（`petite-caps` 等）交给整条作废。
+/// caps 一族五档全部落地（小大写走近似），同族同组写两个关键字即整条作废。
 const SHORTHAND_TOKENS: &[(&str, u8, u8)] = &[
     ("small-caps", 0, 0),
     ("all-small-caps", 0, 0),
+    ("petite-caps", 0, 0),
+    ("all-petite-caps", 0, 0),
+    ("unicase", 0, 0),
+    ("titling-caps", 0, 0),
     ("common-ligatures", 1, 0),
     ("no-common-ligatures", 1, 0),
     ("discretionary-ligatures", 1, 1),
@@ -90,7 +94,7 @@ pub(super) fn apply(
 ) -> Option<bool> {
     Some(match name {
         "font-kerning" => set(&mut style.font_kerning, parse_font_kerning(value)),
-        "font-stretch" => set(&mut style.font_stretch, parse_font_stretch(value)),
+        "font-stretch" => apply_font_stretch(style, value),
         "text-combine-upright" | "-webkit-text-combine" => {
             set(&mut style.text_combine, parse_text_combine(value))
         }
@@ -162,6 +166,31 @@ fn merge_features(
     true
 }
 
+/// `font-variant-caps` 长写的七档。`None` = 不认识。
+pub(super) fn parse_font_variant_caps(value: &str) -> Option<FontVariantCaps> {
+    Some(match value.trim().to_ascii_lowercase().as_str() {
+        "normal" => FontVariantCaps::Normal,
+        "small-caps" => FontVariantCaps::SmallCaps,
+        "all-small-caps" => FontVariantCaps::AllSmallCaps,
+        "petite-caps" => FontVariantCaps::PetiteCaps,
+        "all-petite-caps" => FontVariantCaps::AllPetiteCaps,
+        "unicase" => FontVariantCaps::Unicase,
+        "titling-caps" => FontVariantCaps::TitlingCaps,
+        _ => return None,
+    })
+}
+
+/// `font-variant-caps` 长写：`None` = 不认识；否则写入并返回 true。
+pub(super) fn apply_font_variant_caps(style: &mut ComputedStyle, value: &str) -> bool {
+    match parse_font_variant_caps(value) {
+        Some(caps) => {
+            style.font_variant_caps = caps;
+            true
+        }
+        None => false,
+    }
+}
+
 /// `font-variant` 简写：按初值重置四族后，把这次列出的关键字并进特性表。
 ///
 /// `normal` 单独出现表示四族全回初值；`none` 单独出现只关连字。其余关键字按
@@ -180,13 +209,13 @@ pub(super) fn apply_font_variant(style: &mut ComputedStyle, value: &str) -> bool
         if first == "none" {
             features.extend(parse_font_variant_ligatures("none").expect("none 一定有初值"));
         }
-        style.small_caps = false;
+        style.font_variant_caps = FontVariantCaps::Normal;
         merge_features(&mut style.font_features, Some(features));
         return true;
     }
 
     let mut seen = [0u8; 4];
-    let mut small_caps = false;
+    let mut caps = FontVariantCaps::Normal;
     let mut features = variant_initial();
     for token in std::iter::once(first).chain(rest) {
         let Some((family, group)) = SHORTHAND_TOKENS
@@ -203,7 +232,15 @@ pub(super) fn apply_font_variant(style: &mut ComputedStyle, value: &str) -> bool
         seen[family as usize] |= bit;
         let parsed = match family {
             0 => {
-                small_caps = true;
+                caps = match token.as_str() {
+                    "small-caps" => FontVariantCaps::SmallCaps,
+                    "all-small-caps" => FontVariantCaps::AllSmallCaps,
+                    "petite-caps" => FontVariantCaps::PetiteCaps,
+                    "all-petite-caps" => FontVariantCaps::AllPetiteCaps,
+                    "unicase" => FontVariantCaps::Unicase,
+                    "titling-caps" => FontVariantCaps::TitlingCaps,
+                    _ => return false,
+                };
                 continue;
             }
             1 => parse_font_variant_ligatures(&token),
@@ -216,7 +253,7 @@ pub(super) fn apply_font_variant(style: &mut ComputedStyle, value: &str) -> bool
             None => return false,
         }
     }
-    style.small_caps = small_caps;
+    style.font_variant_caps = caps;
     merge_features(&mut style.font_features, Some(features));
     true
 }
@@ -380,9 +417,23 @@ fn parse_font_variant_east_asian(value: &str) -> Option<Vec<(String, u32)>> {
     variant_tags(value, EAST_ASIAN_INITIAL, TABLE)
 }
 
+/// `font-stretch`：关键字按档收，百分比同时留原始值供可变 wdth 轴使用。
+/// 关键字清掉连续值，非法值整条作废。
+pub(super) fn apply_font_stretch(style: &mut ComputedStyle, value: &str) -> bool {
+    let Some(stretch) = parse_font_stretch(value) else {
+        return false;
+    };
+    let percent = value.trim().strip_suffix('%')
+        .and_then(|p| p.parse::<f32>().ok())
+        .filter(|p| (0.0..=200.0).contains(p));
+    style.font_stretch = stretch;
+    style.font_width = percent.map(f32::to_bits);
+    true
+}
+
 /// `font-stretch`：关键字按档收，百分比按 CSS 的关键字边界就近折档。
 ///
-/// 连续 `wdth` 轴不在这一层表达；折档记在 [`FontStretch`] 的文档上。
+/// 连续 `wdth` 轴另由 [`apply_font_stretch`] 记在 `font_width`。
 pub(super) fn parse_font_stretch(value: &str) -> Option<FontStretch> {
     Some(match value.trim().to_ascii_lowercase().as_str() {
         "ultra-condensed" => FontStretch::UltraCondensed,
@@ -414,28 +465,43 @@ pub(super) fn parse_font_stretch(value: &str) -> Option<FontStretch> {
     })
 }
 
-/// `text-combine-upright` / `-webkit-text-combine`：`none | all | horizontal | digits <n>`。
+/// `text-combine-upright` / `-webkit-text-combine`：`none | all | horizontal | digits <n>`，
+/// 后可跟 `rotated`（CSS 旋转变体：竖排里并格数字转成直立）。
 ///
 /// `digits <n>` 按 n 位成组（2–4）；`all`/`horizontal` 沿用两位并格的兼容口径。
 pub(super) fn parse_text_combine(value: &str) -> Option<TextCombine> {
     let value = value.trim().to_ascii_lowercase();
-    if value == "none" {
-        return Some(TextCombine::None);
-    }
-    if value == "all" || value == "horizontal" {
-        return Some(TextCombine::All);
-    }
-    let mut parts = value.split_whitespace();
-    if parts.next() != Some("digits") {
-        return None;
-    }
-    match parts.next() {
-        None => Some(TextCombine::Digits(2)),
-        Some(n) => {
-            let n = n.parse::<u8>().ok()?;
-            (2..=4).contains(&n).then_some(TextCombine::Digits(n))
+    let (base, rotated) = match value.strip_suffix(" rotated") {
+        Some(base) => (base.trim(), true),
+        None => (value.as_str(), false),
+    };
+    let variant = if base == "all" || base == "horizontal" {
+        Some(TextCombine::All)
+    } else if base == "none" {
+        Some(TextCombine::None)
+    } else {
+        let mut parts = base.split_whitespace();
+        if parts.next() != Some("digits") {
+            None
+        } else {
+            match parts.next() {
+                None => Some(TextCombine::Digits(2)),
+                Some(n) => {
+                    let n = n.parse::<u8>().ok()?;
+                    (2..=4).contains(&n).then_some(TextCombine::Digits(n))
+                }
+            }
         }
-    }
+    }?;
+    Some(match (variant, rotated) {
+        (TextCombine::None, _) => TextCombine::None,
+        (TextCombine::All, false) | (TextCombine::AllRotated, false) => TextCombine::All,
+        (TextCombine::All, true) | (TextCombine::AllRotated, true) => TextCombine::AllRotated,
+        (TextCombine::Digits(n) | TextCombine::DigitsRotated(n), false) => TextCombine::Digits(n),
+        (TextCombine::Digits(n) | TextCombine::DigitsRotated(n), true) => {
+            TextCombine::DigitsRotated(n)
+        }
+    })
 }
 
 /// `font-kerning: auto | normal | none`。

@@ -16,7 +16,19 @@ pub(super) fn paint_glyph_at(
     mode: TextRenderingMode,
     rot: Option<Radians>,
     stroke: Option<(Hsla, Pixels)>,
+    width: Option<f32>,
 ) -> Result<()> {
+    // 连续 wdth 轴：fork 的 with_width API 让光栅按轴坐标走，与 shaping 的 advance 同源。
+    if let Some(w) = width {
+        return match (stroke, rot) {
+            (_, Some(angle)) => window.paint_glyph_rotated_with_width(
+                at, font_id, glyph_id, font_size, color, mode, angle, w,
+            ),
+            _ => window.paint_glyph_with_width(
+                at, font_id, glyph_id, font_size, color, mode, w,
+            ),
+        };
+    }
     match (stroke, rot) {
         (Some((stroke_color, stroke_width)), None) => window.paint_glyph_with_stroke(
             at,

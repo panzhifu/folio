@@ -5194,7 +5194,7 @@ fn small_caps_uppercases_and_shrinks_without_touching_the_source() {
     assert_eq!(layout.line_text(0), "WALT", "屏上是 uppercase");
     let run = layout.lines[0].text_runs().next().unwrap();
     assert_eq!(run.style.font_size, 12.8, "16px × 0.8");
-    assert!(run.style.small_caps);
+    assert_eq!(run.style.font_variant_caps, folio_format::css::computed::FontVariantCaps::SmallCaps);
     assert_eq!(
         run.width,
         4.0 * 12.8 * 0.5,
@@ -5219,7 +5219,7 @@ fn small_caps_leaves_already_uppercase_text_alone() {
     assert_eq!(layout.line_text(0), "WALT");
     let run = layout.lines[0].text_runs().next().unwrap();
     assert_eq!(run.style.font_size, 16.0);
-    assert!(run.style.small_caps, "作者那条声明仍然记着");
+    assert_eq!(run.style.font_variant_caps, folio_format::css::computed::FontVariantCaps::SmallCaps, "声明仍记着");
     assert_eq!(run.width, 4.0 * 16.0 * 0.5, "字号没缩，宽度也就没变");
 }
 
