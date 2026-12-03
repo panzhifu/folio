@@ -1018,6 +1018,12 @@ no_log = "日誌沒開：設定裡 logging.file 是關著的"
 failed = "整理日誌時出錯了"
 
 [notes]
+import = "匯入筆記"
+import_hint = "選擇 Readest 匯出的 JSON，先預覽再寫入"
+import_preview_title = "匯入預覽"
+import_preview_body = "精確 %{exact} · 未定位 %{unresolved} · 重複 %{duplicate} · 不支援 %{unsupported}\n未定位的筆記原樣留在套件裡，不猜位置。"
+import_confirm = "匯入 %{n} 條"
+import_failed = "無法解析或定位交換套件"
 search_placeholder = "搜尋書名或筆記"
 no_match = "沒有書名或筆記對得上這個詞"
 no_store = "讀不到書庫"

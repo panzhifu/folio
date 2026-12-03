@@ -1019,6 +1019,12 @@ no_log = "Protokollierung ist aus: logging.file ist in der Konfiguration deaktiv
 failed = "Beim Vorbereiten des Protokolls ist etwas schiefgelaufen"
 
 [notes]
+import = "Notizen importieren"
+import_hint = "Readest-JSON wählen, erst Vorschau anzeigen"
+import_preview_title = "Importvorschau"
+import_preview_body = "Exakt %{exact} · Ungelöst %{unresolved} · Duplikat %{duplicate} · Nicht unterstützt %{unsupported}\nNicht zugeordnete Notizen bleiben im Paket; keine geratene Position."
+import_confirm = "%{n} importieren"
+import_failed = "Paket konnte nicht gelesen oder zugeordnet werden"
 search_placeholder = "Titel oder Notizen durchsuchen"
 no_match = "Kein Titel und keine Notiz passt zu diesem Wort"
 no_store = "Auf die Bibliothek kann nicht zugegriffen werden"

@@ -1019,6 +1019,12 @@ no_log = "El registro está apagado: logging.file está desactivado en la config
 failed = "Algo salió mal al preparar el registro"
 
 [notes]
+import = "Importar notas"
+import_hint = "Elige un JSON de Readest y revisa la vista previa"
+import_preview_title = "Vista previa de importación"
+import_preview_body = "Exactas %{exact} · Sin resolver %{unresolved} · Duplicadas %{duplicate} · No compatibles %{unsupported}\nLas notas sin ubicar permanecen en el paquete; no se inventa ninguna posición."
+import_confirm = "Importar %{n}"
+import_failed = "No se pudo analizar ni ubicar el paquete"
 search_placeholder = "Buscar títulos o notas"
 no_match = "Ningún título ni nota coincide con esta palabra"
 no_store = "No se puede acceder a la biblioteca"

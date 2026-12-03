@@ -316,3 +316,41 @@ fn deleting_a_row_does_not_open_the_book(cx: &mut TestAppContext) {
     })
     .expect("窗口应能渲染");
 }
+
+/// 弹层 header 上有「导入」那颗按钮，与导出并排；作用对象是抬起来的这一本，
+/// 所以没有抬书时它不该出现。
+#[gpui_kit::test]
+fn import_button_lives_on_the_open_books_sheet(cx: &mut TestAppContext) {
+    let store = Store::in_memory().unwrap();
+    let a = book(&store, "书甲", "/books/a.epub", &["第一章"]);
+    store
+        .add_annotation(
+            a,
+            &anchor(0, 0),
+            "甲的话",
+            "rose",
+            AnnotationStyle::default(),
+        )
+        .unwrap();
+    let (_view, handle) = boot_window(cx, store);
+
+    cx.update_window(handle, |_, window, cx| {
+        assert!(window.try_find("notes-import").is_none());
+        window.click(format!("notes-card-{a}"), cx);
+    })
+    .expect("窗口应能渲染");
+    for _ in 0..40 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .expect("渲染应成功");
+    }
+    cx.update_window(handle, |_, window, _| {
+        assert!(
+            window.try_find("notes-import").is_some(),
+            "抬起一本书后，header 上应有针对这一本的导入按钮"
+        );
+    })
+    .expect("窗口应能渲染");
+}

@@ -1061,6 +1061,12 @@ failed = "Something went wrong preparing the log"
 
 # 「笔记」目的地：全书库的书签与批注，按书分组。读不到库与「还没有批注」是两句话。
 [notes]
+import = "Import notes"
+import_hint = "Choose a Readest JSON, preview before writing"
+import_preview_title = "Import preview"
+import_preview_body = "Exact %{exact} · Unresolved %{unresolved} · Duplicate %{duplicate} · Unsupported %{unsupported}\nUnresolved notes stay in the package; no guessed positions."
+import_confirm = "Import %{n}"
+import_failed = "Could not parse or locate this package"
 search_placeholder = "Search titles or notes"
 no_match = "No title or note matches this word"
 no_store = "Can't reach the library"

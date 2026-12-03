@@ -1039,6 +1039,12 @@ no_log = "日志没开：配置里 logging.file 是关着的"
 failed = "整理日志时出错了"
 
 [notes]
+import = "导入笔记"
+import_hint = "选择 Readest 导出的 JSON，先预览再落库"
+import_preview_title = "导入预览"
+import_preview_body = "精确 %{exact} · 未定位 %{unresolved} · 重复 %{duplicate} · 不支持 %{unsupported}\n未定位的笔记原样留在包里，不猜位置。"
+import_confirm = "导入 %{n} 条"
+import_failed = "交换包无法解析或定位"
 search_placeholder = "搜索书名或笔记"
 no_match = "没有书名或笔记对得上这个词"
 no_store = "读不到书库"

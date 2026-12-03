@@ -4,7 +4,6 @@
 //! 与库里 annotation/bookmark 的 uid 同一形状。二次导入相同的外部记录不再新增；
 //! 未定位/冲突的记录不带锚点，只把原文留在交换包/报告里，不伪造位置。
 
-use folio_model::anchor::TextAnchor;
 use folio_model::note_exchange::{NoteExchangePreview, PlannedRecord};
 use rusqlite::params;
 
@@ -93,6 +92,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use folio_model::anchor::TextAnchor;
     use folio_model::note_exchange::{NoteExchangePreview, PlannedRecord};
 
     #[test]

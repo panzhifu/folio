@@ -1021,6 +1021,12 @@ no_log = "ログが無効です：設定の logging.file がオフになって�
 failed = "ログの準備中に問題が起きました"
 
 [notes]
+import = "ノートを読み込む"
+import_hint = "Readest の JSON を選び、書き込む前にプレビュー"
+import_preview_title = "読み込みプレビュー"
+import_preview_body = "一致 %{exact} · 未解決 %{unresolved} · 重複 %{duplicate} · 非対応 %{unsupported}\n位置が決まったノートはパッケージに残し、位置を推測しません。"
+import_confirm = "%{n} 件を読み込む"
+import_failed = "パッケージを解析または位置づけできませんでした"
 search_placeholder = "書名またはノートを検索"
 no_match = "この語に合う書名・ノートは見つかりません"
 no_store = "ライブラリに接続できません"
