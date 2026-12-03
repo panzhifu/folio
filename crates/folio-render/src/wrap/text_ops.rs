@@ -55,3 +55,64 @@ pub(super) fn small_caps_upper(src: &str) -> Option<String> {
     }
     changed.then_some(out)
 }
+
+// ---- 标点挤压 ------------------------------------------------------------
+// 从 `wrap.rs` 搬来：句读点的字墨在左半格，压掉右半空白让后字靠近；前置标点
+// 字墨在右半格，压掉左半空白（字形左挪）。右闭合标点的墨迹越过半格
+// （《藩屏》随书仿宋的 `》` 到 0.587em），压半格后字就压到墨上，所以不进这一层。
+use super::super::collect::Piece;
+use super::super::font::StyleArena;
+
+const PUNCT_TRIM_EM: f32 = 0.5;
+
+/// 行内可减半格的收尾标点：字墨确实在左半格。
+fn compresses_after(ch: char) -> bool {
+    matches!(ch, '，' | '。' | '、' | '；' | '：' | '！' | '？')
+}
+
+/// 前置标点：字墨在右半，左半是空白。
+pub(super) fn is_opening_punct(ch: char) -> bool {
+    matches!(ch, '「' | '『' | '（' | '《' | '【' | '〔' | '〈')
+}
+
+/// 只有后一个字是 CJK 时才压。拉丁词、数字、空白、另一个标点都保持原样。
+fn trims_before_text(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF
+            | 0x3040..=0x30FF | 0xAC00..=0xD7AF | 0x20000..=0x2FA1F
+    )
+}
+
+/// 改写宽度表与前置标点的 `Piece::x_offset`。从 `wrap.rs` 搬来，两处读写同源：
+/// 断行/绘制/命中都读宽度表，前置标点的字形落点由 `x_offset` 带进 `RowUnit.x`。
+pub(super) fn trim_punctuation(
+    text: &str,
+    widths: &mut [f32],
+    pieces: &mut [Piece],
+    arena: &StyleArena,
+) {
+    let mut trims = Vec::new();
+    for (piece_index, piece) in pieces.iter().enumerate() {
+        let Some(run) = arena.get(piece.style) else {
+            continue;
+        };
+        let mut at = piece.norm.start;
+        for ch in text[piece.norm.clone()].chars() {
+            let next = text[at + ch.len_utf8()..].chars().next();
+            let opening = is_opening_punct(ch);
+            if (compresses_after(ch) || opening) && next.is_some_and(trims_before_text) {
+                trims.push((piece_index, at, run.font_size * PUNCT_TRIM_EM, opening));
+            }
+            at += ch.len_utf8();
+        }
+    }
+    for (piece_index, at, trim, opening) in trims {
+        if let Some(width) = widths.get_mut(at) {
+            *width = (*width - trim).max(0.0);
+        }
+        if opening && let Some(piece) = pieces.get_mut(piece_index) {
+            piece.x_offset -= trim;
+        }
+    }
+}

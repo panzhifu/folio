@@ -460,3 +460,49 @@ fn ruby_align_spreads_the_annotation_across_the_base() {
         );
     }
 }
+
+/// 回归门：《藩屏》里「《藩献记》作者」那种书名号串，前置的 `《` 不许把后面
+/// 一整块挤窄。此前 `《` 埋在 piece 内部被减半格，piece 的总宽从 60px 掉到 50px，
+/// 而绘制端按 shaping 的 advance 摆字形仍占 60px —— 下一个 piece 的 `》` 落点
+/// 提前半格，正好压在末字上，看着就是「右书名号遮住文字」。
+#[test]
+fn opening_book_title_mark_does_not_shrink_the_piece_it_sits_in() {
+    let (_, layout) = typeset(
+        "<p>《藩献记》作者</p>",
+        "p { font-size: 20px; margin: 0 }",
+        500.0,
+    );
+    let frags: Vec<_> = layout.lines[0]
+        .fragments
+        .iter()
+        .filter_map(|fragment| match fragment {
+            LineFragment::Text(run) => Some((run.norm.clone(), run.width, run.x_offset)),
+            _ => None,
+        })
+        .collect();
+    // `《` 与 `》` 各占一个独立 piece；前者不缩整块，后者整格不压。
+    assert_eq!(frags[0], (0..3, 10.0, -10.0), "《 单独成块，字形左移半格");
+    assert_eq!(frags[1], (3..12, 60.0, 0.0), "藩献记三字仍占满三格");
+    assert_eq!(frags[2], (12..15, 20.0, 0.0), "》 墨迹越过半格，行内不压");
+    assert_eq!(frags[3], (15..21, 40.0, 0.0), "作者从整格之后起笔");
+}
+
+/// 右闭合标点只在行尾悬挂，不占行内后字的空档。《藩屏》随书的仿宋 f6 里
+/// `》` 的墨迹到 0.587em，按半格压就叫后字压上去。
+#[test]
+fn a_right_closing_punctuation_keeps_its_full_advance_before_han() {
+    let (_, layout) = typeset(
+        "<p>藩献记》作者</p>",
+        "p { font-size: 20px; margin: 0 }",
+        500.0,
+    );
+    let widths: Vec<f32> = layout.lines[0]
+        .fragments
+        .iter()
+        .filter_map(|fragment| match fragment {
+            LineFragment::Text(run) => Some(run.width),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(widths, vec![60.0, 20.0, 40.0], "》 占满一格，后字才不压墨");
+}

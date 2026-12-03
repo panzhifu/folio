@@ -1475,12 +1475,12 @@ impl ReaderSession {
             let mut overlays = Vec::new();
             let mut backdrops = Vec::new();
             let mut page_bands = Vec::new();
-            // 这一组里有没有整页画（单图页 / 固定底图）。它的背板按**整窗**铺，
-            // 所以裁切层也得放开到整张纸 —— 否则静止帧按版心裁，封面四周与上下
-            // 两条带子被切掉，读者看到的就是「封面没有全屏」。
-            let bare_page = scenes
-                .iter()
-                .any(|scene| scene.picture.is_some() || scene.art_drawn);
+            // 整页画、或出了版心的满宽大图都按整张纸裁，否则静止切两边、滑动放开就是「照片变宽」。
+            let bare_page = scenes.iter().any(|scene| {
+                scene.picture.is_some() || scene.art_drawn || scene.scene.images.iter().any(|img| {
+                    img.x < paper.content.x - 0.5 || img.x + img.width > paper.content.right() + 0.5
+                })
+            });
             // 收谁进捕获副本按场景自己的旗子判，不按角色：单页折页的进场页是
             // `Incoming` 角色，但它同时要写一份背面（目标页整张）。
             let has_back = scenes.iter().any(|scene| scene.back_copy);

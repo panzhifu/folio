@@ -524,18 +524,8 @@ pub(super) struct Sizes {
     pub screen_height: Option<f32>,
 }
 
-/// 标点挤压：收尾标点/闭括号减半格（全角字墨在左半，右半是空白），
-/// 开引号/开括号也减半格（字墨在右半，左半是空白）。两者都只在下一个字是
-/// 汉字/假名/谚文时压 —— 拉丁词前后的空白可能有意，压了反而看不出词界。
-///
-/// 这一层只改 `Collector::widths`（每个字符的前进量），断行扫描、绘制、
-/// 命中与选区都读同一份表，所以挤压不会让「看到的」与「点到的」分叉；
-/// 锚点仍按源码字节记，挤压只动渲染宽度。
-/// 行尾悬挂见 [`hangs_at_end`] / [`hanging_width`]：那一路不压前进量，
-/// 只把整格标点留在版心外，与这里的行内挤压是两件事。
-const PUNCT_TRIM_EM: f32 = 0.5;
-
-/// 收尾标点：它们的字墨在左半，右半是空白。
+/// 收尾标点：它们的字墨在左半，右半是空白。行尾悬挂整族都认（行内挤压另在
+/// `text_ops::trim_punctuation`，只压句读点与前置标点）。
 fn trims_after(ch: char) -> bool {
     matches!(
         ch,
@@ -546,8 +536,8 @@ fn trims_after(ch: char) -> bool {
 /// 行尾可以悬挂的标点：收尾标点，外加闭引号与全角右括号。
 ///
 /// LaTeX xeCJK `PunctStyle=kaiming` 「行尾标点悬挂」同口径：标点前进量不算进版心宽，
-/// 字形画在行尾外。与 [`PUNCT_TRIM_EM`] 挤压不同（挤压改**行内**下一个字起点，悬挂只在**行尾**
-/// 把标点让到版心外）。闭引号 `”`/`’` 不在挤压表：其宽度随字体变，按全角减半格会压出负数。
+/// 字形画在行尾外。与行内挤压（`text_ops::trim_punctuation`）不同：挤压改**行内**
+/// 下一个字起点，悬挂只在**行尾**把标点让到版心外。闭引号 `”`/`’` 不在挤压表：其宽度随字体变，按全角减半格会压出负数。
 pub(super) fn hangs_at_end(ch: char) -> bool {
     trims_after(ch) || matches!(ch, '”' | '’' | '〉' | '］' | '｝')
 }
@@ -566,19 +556,6 @@ pub(super) fn hanging_width(collected: &Collected, end: usize) -> f32 {
         width += collected.width_at(at);
     }
     width
-}
-
-/// 只有后一个字是 CJK 时才压。拉丁词、数字、空白、另一个标点都保持原样。
-fn trims_before_text(ch: char) -> bool {
-    matches!(
-        ch as u32,
-        0x3400..=0x4DBF
-            | 0x4E00..=0x9FFF
-            | 0xF900..=0xFAFF
-            | 0x3040..=0x30FF
-            | 0xAC00..=0xD7AF
-            | 0x20000..=0x2FA1F
-    )
 }
 
 /// 把若干兄弟子树展平成一段文本，记下来源区间与样式。`width` 是段落可用宽（图片 % 基准）。
@@ -782,7 +759,8 @@ impl<'a> Collector<'a> {
         let mut segments = Vec::new();
         let mut start = norm.start;
         for (offset, ch) in self.text[norm.clone()].char_indices() {
-            if !trims_after(ch) {
+            // 前置标点也独立成 piece，挤压只动它自己，不缩整块宽。
+            if !trims_after(ch) && !text_ops::is_opening_punct(ch) {
                 continue;
             }
             let at = norm.start + offset;
@@ -809,30 +787,10 @@ impl<'a> Collector<'a> {
         }
     }
 
-    /// 把标点前进量减半格（见 [`PUNCT_TRIM_EM`]）：收尾标点/闭括号字墨在左，
-    /// 开引号/开括号字墨在右；只在下一个字是 CJK 时压，避免挤掉拉丁词前的空白。
+    /// 标点挤压（见 `text_ops::trim_punctuation`）：句读点减半格、前置标点减半格
+    /// 并把字形左挪；右闭合标点只悬挂不挤压。从 wrap.rs 挪出去是因为行数上限。
     fn trim_punctuation(&mut self) {
-        let mut trims = Vec::new();
-        for piece in &self.pieces {
-            let text = &self.text[piece.norm.clone()];
-            let Some(run) = self.arena.get(piece.style) else {
-                continue;
-            };
-            let mut at = piece.norm.start;
-            for ch in text.chars() {
-                let next = self.text[at + ch.len_utf8()..].chars().next();
-                let opening = matches!(ch, '「' | '『' | '（' | '《' | '【' | '〔' | '〈');
-                if (trims_after(ch) || opening) && next.is_some_and(trims_before_text) {
-                    trims.push((at, run.font_size * PUNCT_TRIM_EM));
-                }
-                at += ch.len_utf8();
-            }
-        }
-        for (at, trim) in trims {
-            if let Some(width) = self.widths.get_mut(at) {
-                *width = (*width - trim).max(0.0);
-            }
-        }
+        text_ops::trim_punctuation(&self.text, &mut self.widths, &mut self.pieces, &self.arena);
     }
 
     /// 按下标取样式。
