@@ -46,7 +46,6 @@ impl DocumentProvider for EpubAdapter {
     }
 
     /// 同上，但这一本内部起几路**由调用方分**（[`ParseBudget`]）。
-    ///
     /// 为什么单开一条：一批同时导 M 本、每本内部 I 路，真正抢核的是 M × I，而 `index`
     /// 那一路的 I 只能按整机核数猜（[`parse_worker_count`]）—— 外层每多一本就把总量再乘
     /// 一份。分这个数的是 `ingest::import::split_budget`，因为只有它知道有几个兄弟在飞。
@@ -166,7 +165,6 @@ impl DocumentProvider for EpubAdapter {
 }
 
 /// 单本书取字节的三道闸：face 数、单文件、总量。
-///
 /// 不是优化，是护栏 —— 一套完整的中文字体是 20 MB 量级，而内嵌字体在现在的定位里只
 /// 用来**补缺字形**（见 `ui::reader::measure::gpui_font`）。读者不会为了几百个生僻字
 /// 预付 30 MB 内存，超出的部分按声明顺序取，取满即停。
@@ -175,7 +173,6 @@ const MAX_ONE: usize = 8 << 20;
 const MAX_TOTAL: usize = 32 << 20;
 
 /// 封面的长边上限（**存储**尺寸，非显示尺寸）。
-///
 /// 书架卡片宽 100–200 逻辑像素、详情页也就 400 上下，512 留了高 dpi 与「点开看大图」
 /// 的余量。以前是 1024 且「不超过就不动」，于是 800×1200 的 PNG 原样进库 ——
 /// 实测一本《蛇结》封面 404 KB，占掉整个库的 8 成。正文出库之后封面就是库里最大的一项，
@@ -183,23 +180,19 @@ const MAX_TOTAL: usize = 32 << 20;
 const COVER_MAX_EDGE: u32 = 512;
 
 /// 一张插图为了定尺寸最多解出多少字节。
-///
 /// 尺寸头都在解压流最前面，而且要的不多：PNG 从第 48 字节起就定得出尺寸（IHDR 在
 /// 第 8-33 字节，解码器要多读几字节才肯起步），GIF/BMP/WebP 在第一个块里，JPEG 要走过
 /// APPn/COM 那些段才到 SOFn。实测 259 张（两本真书 + 三本合成漫画）里 32 KiB 全部够，
 /// 一张都没掉进整条兜底那一路。
-///
 /// 为什么不干脆不兜底：带大 EXIF 缩略图或长注释段的 JPEG 会把 SOFn 推到更后面，
 /// 那种图给个 0×0 就是版面按容器宽度硬拉。宁可多读一张，不多错一张。
 /// 一张插图进清单时先读的前缀字节数。
-///
 /// 不是 MOBI 专属的数：它的口径是「尺寸头通常排在位图最前面，32 KB 够跨过一张
 /// 带大 EXIF 缩略图的 JPEG」。`format::mobi` 取同一条口径（见那里的 `image_size`），
 /// 所以这一格跟着 `pub(crate)`，不再抄第二份。
 pub(crate) const IMAGE_HEAD_BYTES: u64 = 32 * 1024;
 
 /// 认得哪些 media-type 是字体，以及要不要先过一道解压。
-///
 /// WOFF 在收下后由 [`super::woff`] 解回 sfnt；WOFF2 由 [`super::woff2`] 同样处理
 /// （从前「认得出但不取」—— fontdb 只吃 TTF/OTF，brotli 依赖一期没引，如今
 /// `format::woff2` 接了）。`font/collection` 是 EPUB 给 TTC 集合的标准声明。
@@ -236,7 +229,6 @@ fn font_kind(media_type: &str) -> FontKind {
 }
 
 /// 清单条目的字体种类：media-type 说了算，认不出时按**扩展名**兜底判一次。
-///
 /// 兜底的理由是实书常态：大量书籍把字体标成 `application/octet-stream` 或干脆乱写，
 /// 只认声明会把作者明明随书交来的字体整份跳过。扩展名只认字体的那几个，别的不猜。
 fn item_font_kind(media_type: &str, href: &str) -> FontKind {
@@ -274,7 +266,6 @@ fn open_font_manifest(path: &Path) -> Option<(Zip, Vec<Item>, String)> {
 }
 
 /// 容器路径 → 字体字节。
-///
 /// 与 [`read`] 走同一条定位链（container.xml → OPF → manifest），因为 `src` 里那个路径
 /// 是**相对 OPF 目录**解出来的，只有再读一遍 manifest 才能把它对上 zip 里的条目名。
 /// 这一步只在开书时做一次，几个小文件，不值当为它加一层缓存。
@@ -405,7 +396,6 @@ fn collect_font_refs_in(
 }
 
 /// 按 `wanted` 过滤，并套上单份 / 份数 / 总量三道闸。
-///
 /// `font_refs` 与 `font_refs_in` 两条入口共用：一次走查先收全、后按 CSS 筛，先后两步
 /// 必须共用同一份筛选规则，否则两条路会给出不同的字体表。
 fn select_font_refs(all: &[FontRef], wanted: &[String]) -> Vec<FontRef> {
@@ -474,7 +464,6 @@ pub(crate) struct Item {
     pub(crate) media_type: String,
     pub(crate) properties: Vec<String>,
     /// `<item fallback="<另一个 item 的 id>">`：这一份解不动时该读哪一份。
-    ///
     /// EPUB3 的降级声明，用在作者知道读者不一定解得动的场合（SVG 是主流那一个）。
     /// 规范上链子每跳都指向 manifest 里的另一个 id，末端那个不再挂 fallback。
     fallback: Option<String>,
@@ -497,20 +486,17 @@ pub(crate) struct Opf {
     /// `<meta name="cover" content="<item id>">`
     pub(crate) cover_id: Option<String>,
     /// `<guide><reference type="cover" href="…">`：封面**页**（一个 xhtml）的相对路径。
-    ///
     /// 与 [`Self::cover_id`] 是两件事：`cover_id` 指的是那张**图**（拿去做书架缩略图），
     /// 这里指的是承载它的那**一页**。封面页常被作者标成 `linear="no"`（`itemref` 上），
     /// 于是按「非线性不当章」会被整个丢掉 —— 见 [`KEEP_NONLINEAR`] 那条破例。
     cover_page: Option<String>,
     /// `<guide><reference type="toc" href="…">`：**书内目录页**（一个 xhtml）的相对路径。
-    ///
     /// 与 `cover_page` 同一件事的目录版：EPUB2 的出版方常把一张排好版的目录页放进
     /// spine，同时把 `itemref` 标成 `linear="no"`（Kindle 导出的书多半如此）。按
     /// 「非线性不当章」它会被丢掉，于是封面之后直接落到扉页 —— 《搜神记》就是这个形状。
     /// 读者要的是那一页本身，不是侧栏里再生成一份目录，所以它和封面页一样破例。
     toc_page: Option<String>,
     /// Dublin Core 的其余各项。采集在 `parse_opf`，归置在 [`place_metadata`]。
-    ///
     /// 为什么先攒成一串再归置而不是边采边填：有三条规则**要看完全部条目才定得下来** ——
     /// 一串 `dc:identifier` 里挑哪条是 ISBN、系列的三种载体（`belongs-to-collection`、
     /// `calibre:series`、`dc:relation`）谁先赢、以及 EPUB3 挂在 `refines` 上的
@@ -526,27 +512,23 @@ pub(crate) struct Opf {
     rights: String,
     series: Option<Series>,
     /// `<spine page-progression-direction="rtl">`：整本往哪边翻。
-    ///
     /// 与 `dir="rtl"`（正文往哪边流）是两件事，各读各的，别从一个推另一个。
     /// 规范里的 `default` 与属性缺席**都折成 `false`**：那一档要求「由内容自己定」，
     /// 而开书那一趟只读索引、不回头嗅第一章的首强字符。后果与理由写在
     /// [`crate::FlowDoc::progression_rtl`] 上。
     progression_rtl: bool,
     /// `<meta property="rendition:layout">pre-paginated</meta>`：EPUB3 定版式。
-    ///
     /// 有它时这本书**不是**可重排的 —— 页是既定的（漫画、绘本、逐页 SVG 那一类），
     /// 正文走 `Content::Fixed` 而不是 `FlowDoc`（见 `read_fixed`）。
     pre_paginated: bool,
 }
 
 /// spine 上 `linear="no"` 的那几节默认**不**当一章。
-///
 /// 它们是封面那版隐藏 alt 文本、脚注弹层、nav 文档自己 —— 收进来就是在正文里插一页
 /// 读者从没打算读的东西，还会把后面每一章的序号往后顶一格。留这一颗开关而不是写死在
 /// 循环里，是因为读者侧确实有「显示非线性内容」这一档（KOReader 把它做成了界面开关
 /// `hide_nonlinear_flows`，`frontend/apps/reader/modules/readerrolling.lua:248`）；
 /// **改了它要连 [`super::INDEX_VERSION`] 一起改** —— 章数与章号都变了，老库的位置会错位。
-///
 /// **封面页与 `<guide type="toc">` 指的书内目录页是例外**（不看这颗开关）：
 /// 那两页即使被标成非线性也照样收成章。作者把封面页写成 `linear="no"` 很常见
 /// （《杀死玛丽苏》就是），而读者开书第一眼要看的就是它 —— 少了它，第一屏直接落在
@@ -595,7 +577,6 @@ fn container_path(xml: &str) -> Option<String> {
 }
 
 /// EPUB 规范允许、且**不是一道授权门**的那两种算法：内嵌字节的 XOR 扰动。
-///
 /// 抄参考实现那张表 —— `reference/koreader/base/thirdparty/kpvcrlib/crengine/crengine/src/epubfmt.cpp:862`
 /// 往后只有这两条走「自己解掉」分支，第三条起一律记成 DRM。表里这两条之外的东西
 /// 每家都不一样（Adobe、Readium LCP、Kindle），我们不去认它们的名字。
@@ -605,7 +586,6 @@ const FONT_OBFUSCATION: [&str; 2] = [
 ];
 
 /// 这本书里第一条**不是**字体去混淆的加密方法，也就是 DRM。`None` = 那些字节读得动。
-///
 /// 认不出来的一律算 DRM，而不是算「不认识所以不管」：放一本加密书进来的下场是架上
 /// 多一本能翻页、每页都是乱码的书，而它永远重扫不好 —— 少收一本的代价只是读者换本书。
 fn drm_method(zip: &mut Zip) -> Option<String> {
@@ -650,7 +630,6 @@ struct RawMeta {
 }
 
 /// `metadata` 段里要采的 `dc:` 元素本地名。清单外的（`<reference>` 那类）不采。
-///
 /// 按本地名匹配与 `title` / `creator` 一直是同一口径：OPF 的 metadata 段里这些名字不会
 /// 与别的命名空间撞车，`section` 那道闸已经把范围收到 `<metadata>` 之内。
 const DC_KEYS: &[&str] = &[
@@ -678,7 +657,6 @@ fn meta_key(start: &quick_xml::events::BytesStart<'_>) -> Option<String> {
 }
 
 /// 把采下来的一串条目归置成 `Opf` 的那几格。
-///
 /// 三条规则**必须看完全部条目才定得下来**，所以采集与归置分两趟：一串 identifier 里
 /// 挑哪条是 ISBN；系列的三种载体谁先赢；挂在 `refines` 上的 `group-position` 写在主项
 /// 之后（甚至隔了一条别的条目之后）。
@@ -723,7 +701,6 @@ fn place_metadata(out: &mut Opf, metas: &[RawMeta]) {
 }
 
 /// nav 那一族的文字片段落到哪一格：`<a>` 里的算链接的标签，`<span>` 里的算列表项的标签。
-///
 /// 单列成一个函数是因为一条门：`&amp;` 在 quick-xml 0.42 里是一个**独立事件**，
 /// `Text` 与 `GeneralRef` 两支必须走同一段落格逻辑，写在两个 arm 里迟早一处漏掉另一处。
 fn nav_text(
@@ -828,6 +805,29 @@ fn refine(host: &RawMeta, metas: &[RawMeta], key: &str) -> String {
 
 /// 解一份 OPF。`pub(crate)`：HTMLZ 那一族转出来的就是同一份 OPF（见 [`Item`]），
 /// 封面声明的读法只有这一处。
+/// 从 OPF 文本导出 CFI spine 步所需的最小元数据。
+/// `opf_dir` 是 OPF 在容器里的目录（含尾斜杠），href 折成容器绝对路径。
+/// 过滤前的 spine 序号要保留：Folio 会跳过 nav/资源项，但 CFI 的原出版物序号不变。
+pub fn cfi_spine_from_opf(xml: &str, opf_dir: &str) -> Vec<crate::cfi::CfiSpineEntry> {
+    let opf = parse_opf(xml);
+    let by_id: std::collections::HashMap<&str, &Item> =
+        opf.items.iter().map(|item| (item.id.as_str(), item)).collect();
+    opf.spine
+        .iter()
+        .enumerate()
+        .filter_map(|(ix, reference)| {
+            let item = by_id.get(reference.id.as_str())?;
+            Some(crate::cfi::CfiSpineEntry {
+                step: (ix as u32 + 1) * 2,
+                idref: reference.id.clone(),
+                manifest_id: item.id.clone(),
+                href: resolve(opf_dir, &item.href),
+                linear: reference.linear,
+            })
+        })
+        .collect()
+}
+
 pub(crate) fn parse_opf(xml: &str) -> Opf {
     let mut out = Opf::default();
     let mut reader = Reader::from_str(xml);

@@ -9,6 +9,19 @@
 //! - `/4[body01]/2/1:10` = 章节文档的节点步（偶数=元素，末段 `offset:utf16` 是文本位置）
 //! 文本偏移按 UTF-16 计（CFI 约定），Folio 内部按 Unicode 标量计，必须显式转换。
 
+/// OPF spine 的一项，按 CFI 的 spine step 组织。`step` 是 1-based 序号的 2 倍。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CfiSpineEntry {
+    pub step: u32,
+    /// `<itemref idref>`，用作 CFI 的 `[idref]` assertion。
+    pub idref: String,
+    /// manifest 项的 id。
+    pub manifest_id: String,
+    /// 章节在容器里的绝对路径（去 fragment）。
+    pub href: String,
+    pub linear: bool,
+}
+
 /// 一条 CFI 路径步：节点序号 + 可选 id assertion。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
@@ -110,6 +123,23 @@ mod tests {
         assert_eq!(cfi.spine[1].assertion.as_deref(), Some("chap01ref"));
         assert_eq!(cfi.node.len(), 3);
         assert_eq!(cfi.node[0].assertion.as_deref(), Some("body01"));
+        assert_eq!(cfi.text_offset, Some(10));
+    }
+
+    #[test]
+    fn spine_steps_from_opf_build_a_parseable_cfi() {
+        use super::CfiSpineEntry;
+        let spine = CfiSpineEntry {
+            step: 8,
+            idref: "chap01ref".into(),
+            manifest_id: "chap01".into(),
+            href: "OEBPS/chap01.xhtml".into(),
+            linear: true,
+        };
+        let cfi_text = format!("epubcfi(/{}[{}]!/4[body]/2/1:10)", spine.step, spine.idref);
+        let cfi = parse(&cfi_text).unwrap();
+        assert_eq!(cfi.spine[0].index, 8);
+        assert_eq!(cfi.spine[0].assertion.as_deref(), Some("chap01ref"));
         assert_eq!(cfi.text_offset, Some(10));
     }
 
