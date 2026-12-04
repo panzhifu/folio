@@ -76,7 +76,7 @@ rodio = "0.20"
 # default-features 全关，只留真正在用的包（2026-11-28 收口：default 里那 25 个没用的
 # —— camera / webview / contacts / location / …—— 连同各自 Java 桥一起出包）。开新
 # 能力前先查 fork src/packages/mod.rs 的门控与对应 Java 类是否在 apk 里。
-gpui-pre-mobile = { git = "https://github.com/panzhifu/gpui-mobile", rev = "cd55ed21eb9b187521b18287ed7422f1e6618ee4", default-features = false, features = [
+gpui-pre-mobile = { git = "https://github.com/panzhifu/gpui-mobile", rev = "56ad526fa2628546f46a3344cb737b02ba335dff", default-features = false, features = [
     "permission_handler",
     # 依赖根清单中支持页面捕获的渲染器。
     "offscreen",

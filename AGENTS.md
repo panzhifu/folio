@@ -51,7 +51,7 @@ cargo-ndk 4.x 作为链接器外壳是正常行为，错误看后续 clang/ld.ll
 | `D:\Github\gpui-folio` | `ssh://git@ssh.github.com:443/panzhifu/gpui-folio.git` | `gpui-pre` 五包与 `folio-curl` 的 fork；翻页、页面捕获、字体补丁、多色标渐变、真字形描边 | 分支 `integration/zed-gpui-022-migration`，HEAD `ae7e0de`（zed GPUI 0.2.2 版本线迁移；此前 `9910dfb` 为连续 wdth 可变轴：Font/RenderGlyphParams 带 wdth 坐标、shaping 用带 wdth 的 cosmic-text Font 实例、wgpu 光栅 normalized_coords）；此前 `bf45568`；含捕获层裁剪、字形深度修复、逐字形描边、Windows 捕获 pass 编译修复与最多四色标线性渐变及逐字形旋转绘制 API（paint_glyph_rotated）、真描边（glyph outline + PathBuilder::stroke） |
 | target/scratch/cosmic-text-wdth-src | `ssh://git@github.com/panzhifu/cosmic-text.git` | cosmic-text 0.19 fork：Attrs.width 与按 wdth 缓存 Font 实例，支撑连续 wdth 轴 | 分支 `main`，HEAD `d92920a`（私有仓库，已推送；Folio 与 gpui-folio 均 pin 此 rev） |
 | `D:\Github\gpui-kit` | `ssh://git@ssh.github.com:443/panzhifu/gpui-kit.git` | UI Kit 与主题资产 | 分支 `main`，HEAD `928c3eb7`；Folio 当前 pin `655ad370`（`wdth-font-field` 分支，为 gpui-pre Font 补 width 字段） |
-| `D:\Github\gpui-mobile` | `ssh://git@ssh.github.com:443/panzhifu/gpui-mobile.git` | Android/iOS 平台层，提供 `gpui-pre-mobile` | 分支 `line/gpui-pre`，HEAD `59be8d9`；有未提交 OHOS 改动，Folio 当前 pin `cd55ed2` 在 `main` |
+| `D:\Github\gpui-mobile` | `ssh://git@ssh.github.com:443/panzhifu/gpui-mobile.git` | Android/iOS 平台层，提供 `gpui-pre-mobile` | 分支 `line/gpui-pre`，HEAD `59be8d9`；有未提交 OHOS 改动，Folio 当前 pin `56ad526`（上游 iOS 文件选择器修复 + gpui-pre 对齐） 在 `main` |
 | `D:\Github\gpui-pre-wgpu` | `ssh://git@ssh.github.com:443/panzhifu/gpui-pre-wgpu.git` | 独立 WGPU 快照，当前不参与 Folio 构建 | 分支 `main`，HEAD `617a933`，干净 |
 | `D:\Github\hayro` | `ssh://git@ssh.github.com:443/panzhifu/hayro.git` | Folio 的 `hayro` fork | 分支 `main`，HEAD `cbfe8651`；Folio 当前 pin `f962c18`（上游 main 合并分支，保留文字层/图片定位 API） |
 | `D:\Github\gpui-ohos-upstream` | `ssh://git@ssh.github.com:443/ohos-rs/gpui-ohos.git` | 上游 OHOS 克隆，非自用 fork | 分支 `main`，HEAD `324abb3` |
@@ -63,7 +63,7 @@ cargo-ndk 4.x 作为链接器外壳是正常行为，错误看后续 clang/ld.ll
 | `/home/noke/Code/folio` | `ssh://git@github.com/panzhifu/folio.git` | 本应用仓库 | 当前工作区所在仓库 |
 | `/home/noke/Code/gpui-folio` | `ssh://git@github.com/panzhifu/gpui-folio.git` | `gpui-pre` 五包与 `folio-curl` 的 fork；翻页、页面捕获、字体补丁 | 分支 `upgrade-0.3.14`，HEAD `fba1c49`，已推送；WGPU/Metal 的不透明 quad 直通按层裁剪、深度下标从本层全局起点计算，`upgrade-0.3.12` 分支保持原样 |
 | `/home/noke/Code/gpui-kit` | origin `ssh://git@github.com/longbridge/gpui-kit`；fork `git@github.com:panzhifu/gpui-kit.git` | UI Kit 与主题资产 | 分支 `main`，HEAD `70dadc38`，干净；pin `e71205c` 已在本地 |
-| `/home/noke/Code/gpui-mobile` | origin `git@github.com:itsbalamurali/gpui-mobile.git`；fork `ssh://git@github.com/panzhifu/gpui-mobile.git` | Android/iOS 平台层，提供 `gpui-pre-mobile` | 分支 `ohos-completion`，HEAD `0c99752`，`Cargo.toml` 有未提交改动；当前 pin `cd55ed2` 不在本地对象库 |
+| `/home/noke/Code/gpui-mobile` | origin `git@github.com:itsbalamurali/gpui-mobile.git`；fork `ssh://git@github.com/panzhifu/gpui-mobile.git` | Android/iOS 平台层，提供 `gpui-pre-mobile` | 分支 `ohos-completion`，HEAD `0c99752`，`Cargo.toml` 有未提交改动；当前 pin `56ad526`（上游 iOS 文件选择器修复 + gpui-pre 对齐） 不在本地对象库 |
 | `/home/noke/Code/gpui-pre-wgpu` | `ssh://git@github.com/panzhifu/gpui-pre-wgpu.git` | 独立 WGPU 快照，当前不参与 Folio 构建 | 分支 `main`，HEAD `617a933`，干净 |
 | `/home/noke/Code/gpui-ohos` | `ssh://git@github.com/ohos-rs/gpui-ohos` | 上游 OHOS 克隆，非自用 fork | 分支 `main`，HEAD `324abb3` |
 
