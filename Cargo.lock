@@ -2226,15 +2226,20 @@ dependencies = [
 
 [[package]]
 name = "fearless_simd"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4beca3cb2444e3304ac30843cc091f44ed58932353cd492ce740067bfce6b12"
-
-[[package]]
-name = "fearless_simd"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "629c9d6b6f30b5604089e0980f4d924a013aacb1654a6cdf5d3d852224f68651"
+
+[[package]]
+name = "fearless_simd_macros"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e91d94c6885390b81782d7ee60fd6583b33907333a8b340de25ccf468353315"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "filedescriptor"
@@ -2940,9 +2945,9 @@ dependencies = [
 
 [[package]]
 name = "glifo"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f1218dedd5348c1b166ec3b8b3cbca49d2f527bd43b3fa072ea5123c523ed3f"
+checksum = "9ae2e3b09ea1cc45c994a405e4d4154901d4caa867d3e1be3a02be641f62fefa"
 dependencies = [
  "bytemuck",
  "foldhash",
@@ -2950,7 +2955,7 @@ dependencies = [
  "log",
  "peniko",
  "png 0.18.1",
- "skrifa 0.44.0",
+ "skrifa 0.49.0",
  "smallvec",
  "vello_common",
 ]
@@ -4244,11 +4249,11 @@ dependencies = [
 [[package]]
 name = "hayro"
 version = "0.9.0"
-source = "git+https://github.com/panzhifu/hayro.git?rev=41a8bb5a13d5e4d0127a592602238233b88e9bb0#41a8bb5a13d5e4d0127a592602238233b88e9bb0"
+source = "git+https://github.com/panzhifu/hayro.git?rev=f962c18c766a8e108852819389af9a11049a0b32#f962c18c766a8e108852819389af9a11049a0b32"
 dependencies = [
  "ab_glyph_rasterizer",
  "bytemuck",
- "fearless_simd 1.2.0",
+ "fearless_simd",
  "hayro-interpret",
  "image",
  "kurbo 0.13.1",
@@ -4260,12 +4265,12 @@ dependencies = [
 [[package]]
 name = "hayro-ccitt"
 version = "0.5.0"
-source = "git+https://github.com/panzhifu/hayro.git?rev=41a8bb5a13d5e4d0127a592602238233b88e9bb0#41a8bb5a13d5e4d0127a592602238233b88e9bb0"
+source = "git+https://github.com/panzhifu/hayro.git?rev=f962c18c766a8e108852819389af9a11049a0b32#f962c18c766a8e108852819389af9a11049a0b32"
 
 [[package]]
 name = "hayro-cmap"
 version = "0.1.1"
-source = "git+https://github.com/panzhifu/hayro.git?rev=41a8bb5a13d5e4d0127a592602238233b88e9bb0#41a8bb5a13d5e4d0127a592602238233b88e9bb0"
+source = "git+https://github.com/panzhifu/hayro.git?rev=f962c18c766a8e108852819389af9a11049a0b32#f962c18c766a8e108852819389af9a11049a0b32"
 dependencies = [
  "brotli 8.0.4",
  "hayro-postscript",
@@ -4274,7 +4279,7 @@ dependencies = [
 [[package]]
 name = "hayro-font"
 version = "0.5.0"
-source = "git+https://github.com/panzhifu/hayro.git?rev=41a8bb5a13d5e4d0127a592602238233b88e9bb0#41a8bb5a13d5e4d0127a592602238233b88e9bb0"
+source = "git+https://github.com/panzhifu/hayro.git?rev=f962c18c766a8e108852819389af9a11049a0b32#f962c18c766a8e108852819389af9a11049a0b32"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
@@ -4289,7 +4294,7 @@ dependencies = [
 [[package]]
 name = "hayro-interpret"
 version = "0.9.0"
-source = "git+https://github.com/panzhifu/hayro.git?rev=41a8bb5a13d5e4d0127a592602238233b88e9bb0#41a8bb5a13d5e4d0127a592602238233b88e9bb0"
+source = "git+https://github.com/panzhifu/hayro.git?rev=f962c18c766a8e108852819389af9a11049a0b32#f962c18c766a8e108852819389af9a11049a0b32"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
@@ -4306,29 +4311,29 @@ dependencies = [
 [[package]]
 name = "hayro-jbig2"
 version = "0.4.0"
-source = "git+https://github.com/panzhifu/hayro.git?rev=41a8bb5a13d5e4d0127a592602238233b88e9bb0#41a8bb5a13d5e4d0127a592602238233b88e9bb0"
+source = "git+https://github.com/panzhifu/hayro.git?rev=f962c18c766a8e108852819389af9a11049a0b32#f962c18c766a8e108852819389af9a11049a0b32"
 dependencies = [
- "fearless_simd 1.2.0",
+ "fearless_simd",
  "hayro-ccitt",
 ]
 
 [[package]]
 name = "hayro-jpeg2000"
 version = "0.5.0"
-source = "git+https://github.com/panzhifu/hayro.git?rev=41a8bb5a13d5e4d0127a592602238233b88e9bb0#41a8bb5a13d5e4d0127a592602238233b88e9bb0"
+source = "git+https://github.com/panzhifu/hayro.git?rev=f962c18c766a8e108852819389af9a11049a0b32#f962c18c766a8e108852819389af9a11049a0b32"
 dependencies = [
- "fearless_simd 1.2.0",
+ "fearless_simd",
 ]
 
 [[package]]
 name = "hayro-postscript"
 version = "0.2.0"
-source = "git+https://github.com/panzhifu/hayro.git?rev=41a8bb5a13d5e4d0127a592602238233b88e9bb0#41a8bb5a13d5e4d0127a592602238233b88e9bb0"
+source = "git+https://github.com/panzhifu/hayro.git?rev=f962c18c766a8e108852819389af9a11049a0b32#f962c18c766a8e108852819389af9a11049a0b32"
 
 [[package]]
 name = "hayro-syntax"
 version = "0.9.0"
-source = "git+https://github.com/panzhifu/hayro.git?rev=41a8bb5a13d5e4d0127a592602238233b88e9bb0#41a8bb5a13d5e4d0127a592602238233b88e9bb0"
+source = "git+https://github.com/panzhifu/hayro.git?rev=f962c18c766a8e108852819389af9a11049a0b32#f962c18c766a8e108852819389af9a11049a0b32"
 dependencies = [
  "hayro-ccitt",
  "hayro-jbig2",
@@ -8754,7 +8759,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
 dependencies = [
- "skrifa 0.44.0",
+ "skrifa 0.40.0",
  "yazi",
  "zeno",
 ]
@@ -9846,12 +9851,13 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vello_common"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73c2fbe53548bcd25c8ff42f75a93770a8611a16b37bee56d7ef7b44e36027f1"
+checksum = "6d9447018538224861c1bd825471dcc67ffa973c97de666bf6296b72dbb2f166"
 dependencies = [
  "bytemuck",
- "fearless_simd 0.7.0",
+ "fearless_simd",
+ "fearless_simd_macros",
  "guillotiere",
  "log",
  "peniko",
@@ -9862,11 +9868,13 @@ dependencies = [
 
 [[package]]
 name = "vello_cpu"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed1fec424fbba6acf6cbc78bb526447eb77590d95f40419d598870fe37535212"
+checksum = "5d6b3db720c5d3aa8783cb1c042d8a77142df70bd0f742dc9005f6d6efe33ebf"
 dependencies = [
  "bytemuck",
+ "fearless_simd",
+ "fearless_simd_macros",
  "glifo",
  "hashbrown 0.17.1",
  "png 0.18.1",

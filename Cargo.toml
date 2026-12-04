@@ -121,7 +121,7 @@ unicode-script = "0.5"
 chardetng = "1"
 # fork 提供上游缺少的文字墨迹盒、placed_images 与 outline 接口。
 # 这些能力涉及引擎内部数据；上游收齐并通过 PDF 回归后再撤 fork。
-hayro = { git = "https://github.com/panzhifu/hayro.git", rev = "41a8bb5a13d5e4d0127a592602238233b88e9bb0" }
+hayro = { git = "https://github.com/panzhifu/hayro.git", rev = "f962c18c766a8e108852819389af9a11049a0b32" }
 # 纯 Rust 7z；默认 util 用于解包，compress 用于合成测试夹具。
 sevenz-rust2 = "0.20"
 # 只启用 RAR 读取，关闭写入、恢复、加密和并行的默认功能。

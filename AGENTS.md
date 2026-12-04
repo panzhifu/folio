@@ -53,7 +53,7 @@ cargo-ndk 4.x 作为链接器外壳是正常行为，错误看后续 clang/ld.ll
 | `D:\Github\gpui-kit` | `ssh://git@ssh.github.com:443/panzhifu/gpui-kit.git` | UI Kit 与主题资产 | 分支 `main`，HEAD `928c3eb7`；Folio 当前 pin `655ad370`（`wdth-font-field` 分支，为 gpui-pre Font 补 width 字段） |
 | `D:\Github\gpui-mobile` | `ssh://git@ssh.github.com:443/panzhifu/gpui-mobile.git` | Android/iOS 平台层，提供 `gpui-pre-mobile` | 分支 `line/gpui-pre`，HEAD `59be8d9`；有未提交 OHOS 改动，Folio 当前 pin `cd55ed2` 在 `main` |
 | `D:\Github\gpui-pre-wgpu` | `ssh://git@ssh.github.com:443/panzhifu/gpui-pre-wgpu.git` | 独立 WGPU 快照，当前不参与 Folio 构建 | 分支 `main`，HEAD `617a933`，干净 |
-| `D:\Github\hayro` | `ssh://git@ssh.github.com:443/panzhifu/hayro.git` | Folio 的 `hayro` fork | 分支 `main`，HEAD `cbfe8651`；Folio 当前 pin `41a8bb5` |
+| `D:\Github\hayro` | `ssh://git@ssh.github.com:443/panzhifu/hayro.git` | Folio 的 `hayro` fork | 分支 `main`，HEAD `cbfe8651`；Folio 当前 pin `f962c18`（上游 main 合并分支，保留文字层/图片定位 API） |
 | `D:\Github\gpui-ohos-upstream` | `ssh://git@ssh.github.com:443/ohos-rs/gpui-ohos.git` | 上游 OHOS 克隆，非自用 fork | 分支 `main`，HEAD `324abb3` |
 
 ### Linux 另一台机器（`/home/noke/Code`，供在该机核对）
