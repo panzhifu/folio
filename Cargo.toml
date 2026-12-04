@@ -52,7 +52,7 @@ folio-core = { path = "crates/folio-core" }
 # 升级 gpui-pre 时这条分支的 patch rev 要与根清单六处一并顺延。
 # 升级需同步 gpui-pre-mobile fork 与锁文件，确保两者使用同一 gpui-pre 快照。
 # 先推送 fork，再更新 app 清单中的 rev，最后 cargo update -p gpui-kit -p gpui-pre-mobile。
-gpui-kit = { git = "https://github.com/panzhifu/gpui-kit", rev = "655ad370758ab8dfe950cbd1242778fe78c53624", features = ["assets"] }
+gpui-kit = { git = "https://github.com/panzhifu/gpui-kit", rev = "ee4f5b2610929c3030499f5c84151adb18981238", features = ["assets"] }
 
 # GPUI HttpClient 的 reqwest 实现，版本须与 GPUI 快照一起升级。
 reqwest_client = { package = "gpui-pre-reqwest-client", version = "=0.3.14" }
