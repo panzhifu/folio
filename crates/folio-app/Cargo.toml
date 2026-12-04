@@ -35,9 +35,9 @@ base64.workspace = true
 image.workspace = true
 qrcode.workspace = true
 # 纯 CPU 网格与 uniform；rev 须与根清单的五条 gpui-folio patch 一致。
-folio-curl = { git = "https://github.com/panzhifu/gpui-folio", rev = "ae7e0deaa1fc108f022336353de72abe900ad9a8" }
+folio-curl = { git = "https://github.com/panzhifu/gpui-folio", rev = "f6b8bcb75658d542444a215c659b1ca7c72ca544" }
 # 统一通过 gpui_kit 门面使用 GPUI。
-gpui = { package = "gpui-pre", git = "https://github.com/panzhifu/gpui-folio", rev = "ae7e0deaa1fc108f022336353de72abe900ad9a8" }
+gpui = { package = "gpui-pre", git = "https://github.com/panzhifu/gpui-folio", rev = "f6b8bcb75658d542444a215c659b1ca7c72ca544" }
 gpui-kit.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

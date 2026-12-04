@@ -27,6 +27,7 @@
       入站 socket 也创建不了，不只是 outbound。
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Vibration permission -->
     <uses-permission android:name="android.permission.VIBRATE" />

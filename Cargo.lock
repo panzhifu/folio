@@ -724,7 +724,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 [[package]]
 name = "bench_metrics"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "anyhow",
  "criterion",
@@ -1670,7 +1670,7 @@ dependencies = [
 [[package]]
 name = "derive_refineable"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2048,7 +2048,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2357,7 +2357,7 @@ dependencies = [
 [[package]]
 name = "folio-curl"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "bytemuck",
 ]
@@ -3079,7 +3079,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3150,7 +3150,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-apple"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3254,7 +3254,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-platform"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -3379,7 +3379,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-wgpu"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3407,7 +3407,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.14"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -3451,7 +3451,7 @@ checksum = "f0de0aaa67d6974e0983f6d4ded918b73547db6cb82b61ac2de88576a45b0e81"
 [[package]]
 name = "gpui_ios"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -3472,7 +3472,7 @@ dependencies = [
 [[package]]
 name = "gpui_linux"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -3515,7 +3515,7 @@ dependencies = [
 [[package]]
 name = "gpui_macos"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -3554,7 +3554,7 @@ dependencies = [
 [[package]]
 name = "gpui_macros"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -3565,7 +3565,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "schemars",
  "serde",
@@ -3575,7 +3575,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "anyhow",
  "log",
@@ -3586,7 +3586,7 @@ dependencies = [
 [[package]]
 name = "gpui_web"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3951,7 +3951,7 @@ dependencies = [
 [[package]]
 name = "http_client"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "anyhow",
  "bytes",
@@ -6595,7 +6595,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6918,7 +6918,7 @@ dependencies = [
 [[package]]
 name = "refineable"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "derive_refineable",
 ]
@@ -7200,7 +7200,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7355,7 +7355,7 @@ dependencies = [
 [[package]]
 name = "scheduler"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "async-task",
  "backtrace",
@@ -7656,7 +7656,7 @@ version = "3.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32824fab5e16e6c4d86dc1ba84489390419a39f97699852b66480bb87d297ed8"
 dependencies = [
- "dirs 6.0.0",
+ "dirs 5.0.1",
 ]
 
 [[package]]
@@ -8006,7 +8006,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "sum_tree"
 version = "0.1.0"
-source = "git+https://github.com/panzhifu/gpui-folio?rev=ae7e0deaa1fc108f022336353de72abe900ad9a8#ae7e0deaa1fc108f022336353de72abe900ad9a8"
+source = "git+https://github.com/panzhifu/gpui-folio?rev=f6b8bcb75658d542444a215c659b1ca7c72ca544#f6b8bcb75658d542444a215c659b1ca7c72ca544"
 dependencies = [
  "heapless",
  "rayon",
@@ -8396,7 +8396,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9913,7 +9913,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

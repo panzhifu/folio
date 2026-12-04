@@ -16,6 +16,7 @@ crates/folio-app/android/local.properties
 /tests/fixtures/oss/.thumbs/
 *.keystore
 *.jks
+*.p12
 keystore.properties
 .baidu-creds
 /cloudbase

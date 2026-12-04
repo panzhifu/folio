@@ -177,11 +177,11 @@ async-task = { git = "https://github.com/smol-rs/async-task.git", rev = "b4486cd
 # Apple/Windows 也必须使用支持 PageCurlMeshes 的对应渲染器。
 # 升级：先推送 fork，统一六处 rev，再 cargo update 对应六个包并验证目标平台。
 # 不提交仓库外 path 覆盖；上游收齐相关接口后才能一起撤除这些补丁。
-gpui-pre = { git = "https://github.com/panzhifu/gpui-folio", rev = "ae7e0deaa1fc108f022336353de72abe900ad9a8" }
-gpui-pre-wgpu = { git = "https://github.com/panzhifu/gpui-folio", rev = "ae7e0deaa1fc108f022336353de72abe900ad9a8" }
-gpui-pre-platform = { git = "https://github.com/panzhifu/gpui-folio", rev = "ae7e0deaa1fc108f022336353de72abe900ad9a8" }
-gpui-pre-apple = { git = "https://github.com/panzhifu/gpui-folio", rev = "ae7e0deaa1fc108f022336353de72abe900ad9a8" }
-gpui-pre-windows = { git = "https://github.com/panzhifu/gpui-folio", rev = "ae7e0deaa1fc108f022336353de72abe900ad9a8" }
+gpui-pre = { git = "https://github.com/panzhifu/gpui-folio", rev = "f6b8bcb75658d542444a215c659b1ca7c72ca544" }
+gpui-pre-wgpu = { git = "https://github.com/panzhifu/gpui-folio", rev = "f6b8bcb75658d542444a215c659b1ca7c72ca544" }
+gpui-pre-platform = { git = "https://github.com/panzhifu/gpui-folio", rev = "f6b8bcb75658d542444a215c659b1ca7c72ca544" }
+gpui-pre-apple = { git = "https://github.com/panzhifu/gpui-folio", rev = "f6b8bcb75658d542444a215c659b1ca7c72ca544" }
+gpui-pre-windows = { git = "https://github.com/panzhifu/gpui-folio", rev = "f6b8bcb75658d542444a215c659b1ca7c72ca544" }
 # 连续 wdth 可变轴：gpui-folio 的 shaping 依赖带 Attrs::width 的 cosmic-text。
 cosmic-text = { git = "ssh://git@github.com/panzhifu/cosmic-text.git", rev = "d92920a7b10a661c9cb5a12bfad152f650b69c39" }
 
