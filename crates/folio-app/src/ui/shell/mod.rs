@@ -24,7 +24,7 @@ use gpui_kit::{
     SharedString, Styled, Subscription, Task, WeakEntity, Window, actions, canvas, div, px,
 };
 
-use crate::ui::components::ScrollShields;
+use crate::ui::components::{ReadingExitShield, ScrollShields};
 use crate::ui::features::cloud::{CloudEvent, CloudView};
 use crate::ui::features::notes::{NotesEvent, NotesView};
 use crate::ui::features::opds::{OpdsEvent, OpdsView};
@@ -799,12 +799,9 @@ impl AppShell {
         }
     }
 
-    /// `close_reading` 的**后半步**：只翻「正在退场」这一格、重取统计、重画 —— 一根手指都
-    /// 不碰正文那一页。
+    /// `close_reading` 的后半步：只翻正在退场那一格，不碰正文。
     ///
-    /// 给正文自己那颗返回用（`ReadingPage::pop`）：那一句正跑在**正文的更新里**，请外壳再
-    /// `update` 一次同一个实体就是 panic（release 下 `panic = abort`，真机上的表现是
-    /// 「点返回直接掉回桌面」）。正文那一步的收尾（进度与时长落库）由它自己先做完。
+    /// 给正文返回用：它在自己的 update 里，再 update 同一实体会 panic（release = abort）。
     pub(crate) fn dismiss_reading(&mut self, cx: &mut Context<Self>) {
         let Some(layer) = self.reading.as_mut() else {
             return;
@@ -812,19 +809,13 @@ impl AppShell {
         if layer.closing {
             return;
         }
+        // 合书时给翻页惯性的尾巴开一道短闸：它在阅读层撤掉之后还可能落到底下的架面。
+        ReadingExitShield::arm(cx);
         layer.closing = true;
         // 只改意图；`fullscreen_asked` 仍记着系统态，渲染时才真正退出。
         self.fullscreen_wanted = false;
-        // 刚结掉的那一段要出现在统计上：读者从阅读页切去「统计」看自己读了多久，
-        // 那一屏拿的还是上一次进来的快照，就少算了刚才那几十分钟。
-        self.stats.update(cx, |stats, cx| stats.refresh(cx));
-        // 架面的顺序与进度同理：开书把这一本的 `last_opened_at` 顶到最前、退场那一刻
-        // 位置刚落库，而架面查库有去重（词没变、架非空就不重查）—— 不在这儿推它一把，
-        // 读者读完退回来看到的还是开书前的旧顺序，「最近阅读」排不到前面。
-        self.shelf.update(cx, |shelf, cx| shelf.force_reload(cx));
-        self.unfold_nav(cx);
-        // 「笔记」也刚过时了：读者在书里划的线、钉的签，都要等这一下才进那一屏。
-        self.notes.update(cx, |notes, cx| notes.refresh(cx));
+        // 只撤层：架面重取与导航复位都在 `release_reading` 做，退场那几百毫秒里
+        // 底下的格子不该一边被盖着一边重排、下移。
         cx.notify();
     }
 
@@ -893,6 +884,12 @@ impl AppShell {
         }
         self.reading = None;
         ConfigHolder::set_book(cx, None);
+        // 层已经撤掉，此刻重排与复位不会被看见成「退出时书架滑了一下」。
+        // 统计与笔记回读的是同一份刚落库的账。
+        self.stats.update(cx, |stats, cx| stats.refresh(cx));
+        self.shelf.update(cx, |shelf, cx| shelf.force_reload(cx));
+        self.unfold_nav(cx);
+        self.notes.update(cx, |notes, cx| notes.refresh(cx));
     }
 
     /// 应用生命周期：后台按离开这一刻结账并停钟，前台续段。
@@ -1594,13 +1591,12 @@ impl Render for AppShell {
     }
 }
 
-/// 把窗口级的滚动监听挂上外壳的根。
+/// 把窗口级的滚动监听挂上外壳的根。`canvas` 的绘制回调里注册才活得过一帧，每个绘制帧都要重挂一遍。
 ///
-/// `canvas` 的绘制回调里注册才活得过一帧：`window.on_mouse_event` 只活到本帧事件分发结束，
-/// 每个绘制帧都要重挂一遍（与阅读层 `body/gestures.rs` 那条 `touch_follow` 同一条规矩）。
 ///
-/// 这一格**不吃命中**：canvas 不插 hitbox，所以它摆在最后也不会把目的地与导航栏的点击挡掉；
-/// 它只是听。两相都收的话一次滚动会被记两次，故只认 bubble 那一次（与 `touch_follow` 同一判据）。
+///
+/// 这一格**不吃命中**：canvas 不插 hitbox，它摆在最后也不会挡住目的地与导航栏的点击；两相都收
+/// 会同一次滚动记两遍，故只认 bubble 那一次（与 `touch_follow` 同一判据）。
 fn nav_watch(shell: WeakEntity<AppShell>) -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -1616,6 +1612,10 @@ fn nav_watch(shell: WeakEntity<AppShell>) -> impl IntoElement {
                 // 实测挂在后面的窗口级监听一次都收不到 `ScrollEvent`）。两相都算会把
                 // 同一格增量记两次。
                 if phase.bubble() {
+                    return;
+                }
+                // 阅读层还挂着时，翻页惯性与退场动画尾巴不许再喂给身后的架面。
+                if ReadingExitShield::covers(cx) {
                     return;
                 }
                 // 落在「自己吃滚动」的面板上的那一笔不是在翻这一屏：浮层里的清单滚到底，

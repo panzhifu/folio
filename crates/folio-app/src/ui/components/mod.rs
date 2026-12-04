@@ -26,6 +26,6 @@ pub use gate_banner::gate_banner;
 pub use pill_slider::{PillMark, PillSlider, THUMB_INSET};
 pub use primitives::{empty_state, muted_label};
 pub use reading_theme_picker::ReadingThemePicker;
-pub use scroll_guard::{ScrollShields, scroll_guard};
+pub use scroll_guard::{ReadingExitShield, ScrollShields, scroll_guard};
 pub use search_box::{SEARCH_SETTLE_FRAMES, SearchBox, SearchBoxEvent, SearchDebounce};
 pub use top_bar::TopBar;

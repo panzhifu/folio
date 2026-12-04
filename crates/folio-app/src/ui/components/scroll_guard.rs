@@ -49,10 +49,42 @@
 //! 管吗」，答案就是 [`ScrollShields`]：每帧由外壳记一次帧号，`scroll_guard` 绘制时把自己
 //! 那一块报进去 —— 面板关掉就不再报，那一格也就跟着过期。
 
+use std::time::{Duration, Instant};
+
 use gpui_kit::{
     App, Bounds, ElementId, Global, InteractiveElement as _, IntoElement, ParentElement as _,
     Pixels, Point, ScrollEvent, Styled as _, canvas, div,
 };
+
+/// 合书后的短时滚动屏蔽。
+///
+/// 翻页 swipe 抬手后平台还会送一串惯性 `ScrollEvent`。阅读层在场时它自己的
+/// `on_scroll` 与 `.occlude()` 把这一串吃住；退场动画走完、层被撤掉的那一帧如果尾巴
+/// 还没结束，事件就会落到重新露出来的书架虚拟列表上，读者看到书架「自己滑了一下」。
+/// 这道闸门从合书起吃掉约 [`SHIELD_DURATION`] 的滚动，覆盖退场动画 + 惯性尾巴，
+/// 期间不碰点击（导航与卡片照常可点）。
+const SHIELD_DURATION: Duration = Duration::from_millis(360);
+
+#[derive(Default)]
+pub struct ReadingExitShield {
+    until: Option<Instant>,
+}
+
+impl Global for ReadingExitShield {}
+
+impl ReadingExitShield {
+    /// 合书时开闸。重复调用只把截止时间往后挪。
+    pub fn arm(cx: &mut App) {
+        cx.default_global::<Self>().until = Some(Instant::now() + SHIELD_DURATION);
+    }
+
+    /// 这一笔滚动是否落在合书后的屏蔽窗口里。
+    pub fn covers(cx: &App) -> bool {
+        cx.try_global::<Self>()
+            .and_then(|shield| shield.until)
+            .is_some_and(|until| Instant::now() < until)
+    }
+}
 
 /// 本帧被 [`scroll_guard`] 盖住的几块（窗口坐标）。
 ///
@@ -267,6 +299,23 @@ mod tests {
         assert!(
             !shields.covers(point(px(15.), px(15.))),
             "两帧没再报就该忘掉那块矩形"
+        );
+    }
+
+    #[test]
+    fn the_reading_exit_shield_expires() {
+        let mut shield = super::ReadingExitShield::default();
+        assert!(
+            shield.until.is_none(),
+            "没合书时这道闸不该存在"
+        );
+        shield.until = Some(std::time::Instant::now() + super::SHIELD_DURATION);
+        assert!(shield.until.is_some(), "合书后短暂开闸");
+        let expired = std::time::Instant::now() - super::SHIELD_DURATION * 2;
+        shield.until = Some(expired);
+        assert!(
+            shield.until.is_some_and(|until| std::time::Instant::now() >= until),
+            "超过窗口后这道闸要自己过期"
         );
     }
 
