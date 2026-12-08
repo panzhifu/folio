@@ -330,8 +330,11 @@ pub(super) fn scan_by_char(
             let mut cut = last_break_before(breaks, at, line_start)
                 .or_else(|| in_atom.filter(|s| *s >= line_start))
                 .unwrap_or(at);
-            if in_atom.is_some() && cut <= line_start { // 盒贴行首放不下：整块溢出不劈开
-                used += w; hang_end = None; continue;
+            if in_atom.is_some() && cut <= line_start {
+                // 盒贴行首放不下：整块溢出不劈开
+                used += w;
+                hang_end = None;
+                continue;
             }
             if let Some(end) = hang_end {
                 cut = cut.max(end);
@@ -739,7 +742,15 @@ impl<'a> Collector<'a> {
         if let Some(size) = run.and_then(|run| combine_groups::group_size(run.text_combine))
             && norm.len() == orig.len()
         {
-            combine::push_pieces(self, node, norm, orig, style, size, run.is_some_and(|r| r.text_combine.rotated()));
+            combine::push_pieces(
+                self,
+                node,
+                norm,
+                orig,
+                style,
+                size,
+                run.is_some_and(|r| r.text_combine.rotated()),
+            );
             return;
         }
         if norm.len() != orig.len() {
@@ -865,7 +876,10 @@ impl<'a> Collector<'a> {
             return;
         }
         // 行内原子盒：照常收子树（字节映射不动），收完登记不可断并把留白补进首字。
-        let atomic = self.styles.get(node).is_some_and(atomic::is_atomic)
+        let atomic = self
+            .styles
+            .get(node)
+            .is_some_and(atomic::is_atomic)
             .then(|| self.text.len());
         // 文本继承所在元素样式，往下换成元素自己的。
         let own = self.intern_style(node);
@@ -959,8 +973,11 @@ impl<'a> Collector<'a> {
         // 容器的这几格决定这一趟怎么折；`intern_style` 走的是同一份样式表。
         let container = self.styles.get(node).unwrap_or(&DEFAULT_STYLE);
         let (align, ruby_position, rtl, gap, vertical) = (
-            container.ruby_align, container.ruby_position, container.direction.is_rtl(),
-            container.font_size * RUBY_GAP_EM, container.writing_mode.is_vertical(),
+            container.ruby_align,
+            container.ruby_position,
+            container.direction.is_rtl(),
+            container.font_size * RUBY_GAP_EM,
+            container.writing_mode.is_vertical(),
         );
         let under = ruby_position == RubyPosition::Under;
         // inter-character 只在竖排成立；横排按 over 降级。
@@ -1015,7 +1032,13 @@ impl<'a> Collector<'a> {
         }
         // 抬升量按「注音的下沿落在基字上沿之上、中间留一道缝」定：这样两头的字形都不咬。
         // inter-character 不叠在基字上下，而是占基字右侧一个独立字格 —— 不抬升。
-        let rise = if inter_char { 0.0 } else if under { -(base_bottom + gap + note_top) } else { base_top + gap + note_bottom };
+        let rise = if inter_char {
+            0.0
+        } else if under {
+            -(base_bottom + gap + note_top)
+        } else {
+            base_top + gap + note_bottom
+        };
 
         // 前进量：普通注音取较宽那一条，差值挂基字末字；inter-character 把注音当独立字格，
         // 容器前进量 = 基字宽 + 注音宽，两段各自占自己的格，不回挪。
@@ -1023,7 +1046,11 @@ impl<'a> Collector<'a> {
             .widths
             .get(base_start..base_end)
             .map_or(0.0, |slice| slice.iter().sum());
-        let container = if inter_char { base_width + note_width } else { base_width.max(note_width) };
+        let container = if inter_char {
+            base_width + note_width
+        } else {
+            base_width.max(note_width)
+        };
         let extra = container - base_width;
         if !inter_char
             && extra > 0.0
@@ -1033,18 +1060,29 @@ impl<'a> Collector<'a> {
         }
         // 分散档位把余量摊进注音 n−1 道缝；额外字距进 `letter_spacing`（绘制/命中同源），
         // `x_offset` 物理左偏移（RTL 反号），`leading` 定首字起点。
-        let gap_count = self.text[note_start..note_end].chars().count().saturating_sub(1);
+        let gap_count = self.text[note_start..note_end]
+            .chars()
+            .count()
+            .saturating_sub(1);
         let extra_gap = align.inter_char_gap(container, note_width, gap_count);
         let leading = align.flow_offset(container, note_width, gap_count);
         let back = container - leading;
-        let offset = if inter_char { 0.0 } else if rtl { back } else { -back };
+        let offset = if inter_char {
+            0.0
+        } else if rtl {
+            back
+        } else {
+            -back
+        };
         let end = self.pieces.len();
         for index in note_pieces..end {
             let Some(mut shifted) = self.arena.get(self.pieces[index].style).cloned() else {
                 continue;
             };
             shifted.baseline_shift += rise;
-            if !inter_char { shifted.letter_spacing += extra_gap; }
+            if !inter_char {
+                shifted.letter_spacing += extra_gap;
+            }
             let style = self.arena.intern(shifted);
             let piece = &mut self.pieces[index];
             piece.style = style;

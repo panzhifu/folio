@@ -244,9 +244,21 @@ fn the_volume_keys_page_only_on_the_reading_view() {
 
     assert_eq!(VolumeKey::of(true, false, true), VolumeKey::Turn(-1));
     assert_eq!(VolumeKey::of(true, false, false), VolumeKey::Turn(1));
-    assert_eq!(VolumeKey::of(true, true, false), VolumeKey::SystemVolume { up: false }, "听书播着还键给音量");
-    assert_eq!(VolumeKey::of(false, true, true), VolumeKey::SystemVolume { up: true }, "不在阅读页时调音量");
-    assert_eq!(VolumeKey::of(false, false, false), VolumeKey::SystemVolume { up: false }, "两个方向都别吞");
+    assert_eq!(
+        VolumeKey::of(true, true, false),
+        VolumeKey::SystemVolume { up: false },
+        "听书播着还键给音量"
+    );
+    assert_eq!(
+        VolumeKey::of(false, true, true),
+        VolumeKey::SystemVolume { up: true },
+        "不在阅读页时调音量"
+    );
+    assert_eq!(
+        VolumeKey::of(false, false, false),
+        VolumeKey::SystemVolume { up: false },
+        "两个方向都别吞"
+    );
 }
 
 /// 回归门：报给正文的那份扣减里必须含安全区上下两条，而**摆层只让顶上那一条**。
@@ -347,19 +359,19 @@ fn the_exit_pages_right_and_the_entry_comes_from_the_left() {
 
 /// 回归门：阅读层那两个数接对头了没有。
 ///
-/// `Presence` 报的是「还有多在场」（进场 0→1、退场 1→0），`nav_offset` 要的是「这一趟走了
-/// 多远」。进场同向、退场相反 —— 两边都取反或都不取反都不会报错，画面分别是
-/// 「书一边出现一边往右 drift 走」与「书退到一半又停住不动」。这一层专门钉两头各一次。
+/// 进书不滑（封面放大那层已经讲清来处，整层再左移是套娃），所以进场一律零位移；
+/// 退场仍走 [`nav_offset`] 的右滑：`Presence` 报「还有多在场」1→0，这里要「走了多远」
+/// 0→`LEAVE`，取反接对。两边都取反或都不取反都不报错，画面是「书退到一半又停住」。
 #[test]
 fn the_layer_reads_presence_and_writes_distance_apart() {
-    use super::motion::{LEAVE, layer_offset};
+    use super::motion::{ENTER_DISTANCE, LEAVE, layer_offset};
     use gpui_kit::base::motion::PresencePhase;
 
     let width = 400.0;
-    // 进场：还没在场 = 还在右外 `LEAVE`；完全在场 = 回到原位、满不透明。
+    // 进场：从右 30px 滑入，alpha 恒 1 —— 半透明会让书架书名透上来叠成重影。
     assert_eq!(
         layer_offset(PresencePhase::Entering, 0.0, width),
-        (width * LEAVE, 1.0)
+        (ENTER_DISTANCE, 1.0)
     );
     assert_eq!(
         layer_offset(PresencePhase::Entering, 1.0, width),
@@ -2414,8 +2426,8 @@ pub(super) mod booted {
         );
     }
 
-    /// 开书盖布下一帧收回，reduced-motion 下一帧都不挂。盖布本身没有 hitbox，
-    /// 不挡点击那一条由 `reading_layer_still_receives_clicks_when_it_occludes` 钉。
+    /// 纸色盖布已删：从测试入口进书（无封面缓存）首帧就该直接出正文，没有封面层。
+    /// 封面放大那一层由书架入口传入封面才挂，这里钉的是「无封面不挂、不挡正文」。
     #[gpui_kit::test]
     fn opening_a_book_reveals_the_real_page_after_one_frame(cx: &mut TestAppContext) {
         let (handle, shell) = boot(cx, false);
@@ -2424,10 +2436,10 @@ pub(super) mod booted {
             .expect("窗口应能渲染");
         assert!(
             cx.update_window(handle, |_, window, _| {
-                window.try_find("reader-open-veil").is_some()
+                window.try_find("reader-open-cover").is_none()
             })
             .expect("窗口应能渲染"),
-            "首帧该有开书盖布，底下是真正在预热的首屏字形"
+            "无封面进书首帧不该挂封面层，直接出正文"
         );
 
         cx.update_window(handle, |_, window, cx| window.simulate_next_frame(cx))
@@ -2437,10 +2449,10 @@ pub(super) mod booted {
             .expect("窗口应能渲染");
         assert!(
             cx.update_window(handle, |_, window, _| {
-                window.try_find("reader-open-veil").is_none()
+                window.try_find("reader-open-cover").is_none()
             })
             .expect("窗口应能渲染"),
-            "下一帧盖布必须收回，露出预热好的正文"
+            "下一帧也不该有封面层，正文一直在"
         );
     }
 

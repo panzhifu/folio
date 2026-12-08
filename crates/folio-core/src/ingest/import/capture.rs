@@ -197,10 +197,22 @@ fn srcset_refs(srcset: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut in_data = false;
     for candidate in srcset.split(',') {
-        let first = candidate.trim_start().split_whitespace().next().unwrap_or("");
-        if in_data { in_data = false; continue; } // data: base64 的后续逗号段
-        if first.to_ascii_lowercase().starts_with("data:") { in_data = true; continue; }
-        if let Some(href) = local_reference(first) { out.push(href); }
+        let first = candidate
+            .trim_start()
+            .split_whitespace()
+            .next()
+            .unwrap_or("");
+        if in_data {
+            in_data = false;
+            continue;
+        } // data: base64 的后续逗号段
+        if first.to_ascii_lowercase().starts_with("data:") {
+            in_data = true;
+            continue;
+        }
+        if let Some(href) = local_reference(first) {
+            out.push(href);
+        }
     }
     out
 }
@@ -376,7 +388,9 @@ fn css_refs(text: &str) -> Result<Vec<String>> {
                 i += 1;
                 let start = i;
                 while i < bytes.len() && bytes[i] != quote {
-                    if bytes[i] == b'\\' && i + 1 < bytes.len() { i += 1; }
+                    if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                        i += 1;
+                    }
                     i += 1;
                 }
                 if i == bytes.len() {
@@ -401,7 +415,9 @@ fn css_refs(text: &str) -> Result<Vec<String>> {
             let quote = bytes[i];
             i += 1;
             while i < bytes.len() && bytes[i] != quote {
-                if bytes[i] == b'\\' && i + 1 < bytes.len() { i += 1; }
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    i += 1;
+                }
                 i += 1;
             }
         }
@@ -478,7 +494,10 @@ mod tests {
         let captured = capture(&source, &dir.path().join("staging"));
         let files: Vec<super::ResourceFile> = serde_json::from_str(&captured.manifest).unwrap();
         let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-        assert!(names.contains(&"a.png") && names.contains(&"b.png"), "{names:?}");
+        assert!(
+            names.contains(&"a.png") && names.contains(&"b.png"),
+            "{names:?}"
+        );
         assert_eq!(names.len(), 2, "远程与 data 不该冻结：{names:?}");
     }
 
@@ -488,11 +507,19 @@ mod tests {
     fn css_escapes_are_decoded_for_resource_capture() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("book.html");
-        std::fs::write(&source, r#"<style>p{background:url(fig\20 a.png); content:'a\b'}</style>"#).unwrap();
+        std::fs::write(
+            &source,
+            r#"<style>p{background:url(fig\20 a.png); content:'a\b'}</style>"#,
+        )
+        .unwrap();
         std::fs::write(dir.path().join("fig a.png"), b"icon").unwrap();
         let captured = capture(&source, &dir.path().join("staging"));
         let files: Vec<super::ResourceFile> = serde_json::from_str(&captured.manifest).unwrap();
-        assert!(files.iter().any(|f| f.path == "fig a.png"), "{:?}", files.iter().map(|f| &f.path).collect::<Vec<_>>());
+        assert!(
+            files.iter().any(|f| f.path == "fig a.png"),
+            "{:?}",
+            files.iter().map(|f| &f.path).collect::<Vec<_>>()
+        );
     }
 
     #[test]

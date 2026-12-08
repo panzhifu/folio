@@ -358,11 +358,13 @@ pub(crate) fn family_has_m(cx: &App, name: &str) -> bool {
 /// 候选要同时过两道：进程登记表里不是「随书字体没有 `m`」的那一类，以及
 /// [`family_has_m`] 真解析得出一张带 `m` 的脸。
 pub(crate) fn find_family(wanted: &str, cx: &App) -> Option<String> {
-    let names = folio_core::text::usable_names(cx.text_system().all_font_names());
+    let names = folio_core::text::usable_names(
+        (*folio_core::text::cached_known_families(|| cx.text_system().all_font_names())).clone(),
+    );
     // 偏好名先过一遍进程别名索引：另一台设备写下的英文名、读者手改的大小写，都
     // 归到这台设备真注册的写法，再进大小写不敏感的比对。索引没登记的原样放行。
-    let wanted = folio_core::text::resolve_family_in(wanted, &names)
-        .unwrap_or_else(|| wanted.to_string());
+    let wanted =
+        folio_core::text::resolve_family_in(wanted, &names).unwrap_or_else(|| wanted.to_string());
     let find = |want: &str| {
         names
             .iter()
@@ -374,7 +376,7 @@ pub(crate) fn find_family(wanted: &str, cx: &App) -> Option<String> {
 
 /// 候选全落空时的那句日志。两个平台都说同一件事，就不各写一遍、也就不用猜对方写没写。
 pub(crate) fn log_no_family(cx: &App) {
-    let names = cx.text_system().all_font_names();
+    let names = folio_core::text::cached_known_families(|| cx.text_system().all_font_names());
     tracing::error!(
         "候选家族一个都没命中；设备注册的 {} 个名字：{names:?}",
         names.len()

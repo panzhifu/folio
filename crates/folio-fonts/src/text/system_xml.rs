@@ -62,10 +62,7 @@ pub fn parse_font_config(xml: &str) -> SystemFontConfig {
                 let mut extras: Vec<String> = Vec::new();
                 // 老格式的 <nameset><name>：family 内的 name 元素也算这个家族的叫法。
                 for nameset in node.children().filter(|n| n.tag_name().name() == "nameset") {
-                    for name in nameset
-                        .children()
-                        .filter(|n| n.tag_name().name() == "name")
-                    {
+                    for name in nameset.children().filter(|n| n.tag_name().name() == "name") {
                         if let Some(text) = name.text().map(str::trim).filter(|s| !s.is_empty()) {
                             extras.push(text.to_owned());
                         }
@@ -174,6 +171,9 @@ mod tests {
     fn malformed_xml_yields_an_empty_config() {
         let config = parse_font_config("<familyset><family>");
         assert_eq!(config, SystemFontConfig::default());
-        assert_eq!(parse_font_config("").families_of("anything.ttf"), Vec::<String>::new());
+        assert_eq!(
+            parse_font_config("").families_of("anything.ttf"),
+            Vec::<String>::new()
+        );
     }
 }

@@ -24,9 +24,7 @@ pub(super) fn paint_glyph_at(
             (_, Some(angle)) => window.paint_glyph_rotated_with_width(
                 at, font_id, glyph_id, font_size, color, mode, angle, w,
             ),
-            _ => window.paint_glyph_with_width(
-                at, font_id, glyph_id, font_size, color, mode, w,
-            ),
+            _ => window.paint_glyph_with_width(at, font_id, glyph_id, font_size, color, mode, w),
         };
     }
     match (stroke, rot) {

@@ -212,7 +212,10 @@ pub(super) fn ai_card(
 /// 卡片本体。四档状态画四样东西，其中「解开了但切不动」那一档**没有**「用上」那颗按钮：
 /// 判据是引擎按整本书算出来的章数与中位字数（`novel::draft::Preview::is_usable`），
 /// 摆一颗会写坏配置的按钮比不摆更坏 —— 那条规则会全局生效，而这本书只是没切出来。
-pub(super) fn draft_card(reader: &Entity<ReaderSession>, cx: &mut Context<PopoverState>) -> AnyElement {
+pub(super) fn draft_card(
+    reader: &Entity<ReaderSession>,
+    cx: &mut Context<PopoverState>,
+) -> AnyElement {
     let Some(state) = reader.read(cx).rules_draft.as_ref() else {
         // 弹层开着而状态没了（返回键刚收掉那一帧）：画一张空卡比 panic 诚实。
         return div().into_any_element();
@@ -382,7 +385,10 @@ pub(super) fn ask_label_key(ask: Ask) -> &'static str {
     }
 }
 
-pub(super) fn dictionary_card(reader: &Entity<ReaderSession>, cx: &mut Context<PopoverState>) -> AnyElement {
+pub(super) fn dictionary_card(
+    reader: &Entity<ReaderSession>,
+    cx: &mut Context<PopoverState>,
+) -> AnyElement {
     let Some(state) = reader.read(cx).dictionary.as_ref() else {
         // 弹层开着而状态没了（返回键刚收掉的那一帧）：画一张空卡比 panic 诚实。
         return div().into_any_element();
@@ -471,7 +477,10 @@ pub(super) fn dictionary_card(reader: &Entity<ReaderSession>, cx: &mut Context<P
         .into_any_element()
 }
 
-pub(super) fn translation_card(reader: &Entity<ReaderSession>, cx: &mut Context<PopoverState>) -> AnyElement {
+pub(super) fn translation_card(
+    reader: &Entity<ReaderSession>,
+    cx: &mut Context<PopoverState>,
+) -> AnyElement {
     let current_lang = translation::target_lang(cx);
     let language_label: SharedString = translation::LANGUAGES
         .iter()
@@ -618,4 +627,3 @@ pub(super) fn translation_card(reader: &Entity<ReaderSession>, cx: &mut Context<
         )
         .into_any_element()
 }
-

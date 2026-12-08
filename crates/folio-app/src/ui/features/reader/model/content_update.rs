@@ -5,13 +5,35 @@ use std::sync::Arc;
 use folio_core::Locator;
 use folio_core::content::document::Document as OpenedDocument;
 use folio_core::store::{AdoptResult, RevisionFence, RevisionLease, Store};
-use gpui_kit::{AppContext as _, Context, Subscription};
+use gpui_kit::{AppContext as _, Context, Hsla, Subscription};
 
 use crate::ui::features::reader::model::book::Book;
 use crate::ui::features::reader::model::chrome::PageMode;
 use crate::ui::features::reader::model::fixed_book::FixedBook;
 use crate::ui::features::reader::model::session::{ReaderSession, Source};
 use crate::ui::services::source_updates;
+
+pub(super) mod cold_open;
+
+/// 冷开书在等后台读盘时的身份令牌：只有 book_id + fence 都对得上的完成才准安装，
+/// 换书 / 关闭后的迟到结果一律丢掉。
+#[derive(Clone, Copy)]
+pub(super) struct ColdOpen {
+    book_id: i64,
+    fence: RevisionFence,
+    opening_before: Option<i64>,
+    prewarm_before: bool,
+}
+
+/// 后台读盘成功后回主线程带的料。
+pub(super) struct ColdOpenResult {
+    doc: Arc<dyn OpenedDocument>,
+    lease: RevisionLease,
+    fence: RevisionFence,
+    locator: Locator,
+    mode: String,
+    page_bg: Option<Hsla>,
+}
 
 #[derive(Default)]
 pub(in crate::ui::features::reader) struct ContentVersion {
@@ -23,6 +45,7 @@ pub(in crate::ui::features::reader) struct ContentVersion {
     pub opening: Option<i64>,
     jump_record: Option<(bool, i64)>,
     observed_epoch: u64,
+    cold_open: Option<ColdOpen>,
     /// 当前 Source 是否由 `open_book` 从已发布版本装载。`with_document` 预置的文档
     /// 即便 book_id 与 fence 都对，也可能是调用方临时递来的预览文档，不能走重开快路。
     opened_from_revision: bool,
@@ -53,6 +76,7 @@ impl ReaderSession {
     pub(in crate::ui::features::reader) fn release_content_lease(&mut self) {
         self.content_version.lease = None;
         self.content_version.watch = None;
+        self.content_version.cold_open = None;
     }
 
     fn watch_content_updates(&mut self, cx: &mut Context<Self>) {
@@ -184,46 +208,73 @@ impl ReaderSession {
             .and_then(|flow| folio_core::content::format::css::page_background_color(&flow.css))
             .map(crate::ui::foundation::reading_theme::to_hsla);
         if !reopening_same {
-            let doc: Arc<dyn OpenedDocument> =
-                match folio_core::ingest::updates::open_revision_document(snapshot, passphrase) {
-                    Ok(doc) => Arc::from(doc),
-                    Err(error) => {
-                        self.content_version.failure = Some(error.to_string());
-                        if self.book_id.is_none() {
-                            self.content_version.opening = Some(book_id);
-                        }
-                        if self.content_version.lease.is_none() {
-                            self.content_version.lease = self
-                                .book_id
-                                .zip(self.content_version.fence)
-                                .and_then(|(id, fence)| store.retain_revision(id, fence).ok());
-                        }
-                        cx.notify();
-                        return;
-                    }
-                };
-            self.persist_position();
-            self.stop_speech();
-            self.flush_book_settings(cx);
-            self.settle_reading();
-            self.content_version.lease = Some(leased.lease);
-            self.content_version.fence = Some(fence);
+            // 冷开书：磁盘读清单 + JSON 解析挪后台，UI 线程先挂盖布等结果。
+            // token 防换书 / 关闭后的迟到结果装错书。
+            if cfg!(test) {
+                // 测试里同步跑完，免得每个宿主用例都要在 cx.new 之后补 park。
+                self.content_version.cold_open = Some(ColdOpen {
+                    book_id,
+                    fence,
+                    opening_before: self.content_version.opening,
+                    prewarm_before: self.open_prewarm,
+                });
+                let result =
+                    folio_core::ingest::updates::open_revision_document(snapshot, passphrase)
+                        .map(Arc::from)
+                        .map_err(|error| error.to_string());
+                self.finish_cold_open(
+                    book_id,
+                    fence,
+                    leased.lease,
+                    result,
+                    mode,
+                    locator,
+                    page_bg,
+                    cx,
+                );
+                return;
+            }
+            if self.content_version.cold_open.map(|t| (t.book_id, t.fence))
+                == Some((book_id, fence))
+            {
+                drop(leased.lease);
+                return;
+            }
+            let token = ColdOpen {
+                book_id,
+                fence,
+                opening_before: self.content_version.opening,
+                prewarm_before: self.open_prewarm,
+            };
+            self.content_version.cold_open = Some(token);
+            self.content_version.opening = Some(book_id);
+            self.open_prewarm = true;
             self.content_version.pending = None;
             self.content_version.failure = None;
-            self.content_version.opening = None;
-            self.content_version.opened_from_revision = true;
-            let _ = store.touch_opened(book_id);
-            self.apply_book_settings(book_id, cx);
-            crate::ui::foundation::reading_theme::set_page_bg(page_bg);
-            let warm = doc.clone();
-            cx.background_spawn(async move { warm.warm() }).detach();
-            self.source = if doc.is_fixed() {
-                Source::Fixed(Box::new(FixedBook::new(doc, locator)))
-            } else {
-                Source::Book(Box::new(Book::new(doc, self.prefs.clone(), locator)))
-            };
-            self.atlas.update(cx, |atlas, cx| atlas.clear(cx));
-            self.font_cache.reset(cx.text_system().all_font_names());
+            cx.notify();
+            let task = cx.spawn(async move |this, cx| {
+                let result = cx
+                    .background_spawn(async move {
+                        folio_core::ingest::updates::open_revision_document(snapshot, passphrase)
+                            .map(Arc::from)
+                            .map_err(|error| error.to_string())
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    this.finish_cold_open(
+                        book_id,
+                        fence,
+                        leased.lease,
+                        result,
+                        mode,
+                        locator,
+                        page_bg,
+                        cx,
+                    );
+                });
+            });
+            task.detach();
+            return;
         } else {
             // 新租的这份同版本 lease 交接掉：当前会话仍在用原来那份 lease。
             drop(leased.lease);
@@ -240,63 +291,7 @@ impl ReaderSession {
             self.apply_book_settings(book_id, cx);
             crate::ui::foundation::reading_theme::set_page_bg(page_bg);
         }
-        self.book_fonts_rev = self.book().map(|book| book.fonts_revision()).unwrap_or(0);
-        self.clear_selection();
-        self.footnote = None;
-        self.jump_back = None;
-        self.mode = PageMode::from_storage_name(&mode);
-        self.mode_undecided = mode.is_empty();
-        self.reset_fixed_zoom();
-        self.turn = None;
-        self.pending_turn = None;
-        self.pending_chapter_turn = None;
-        self.swipe = None;
-        self.capture_dirty = true;
-        self.capture_box_dirty = true;
-        self.captured_page = None;
-        self.captured_size = None;
-        self.captured_back = None;
-        self.captured_incoming = None;
-        self.capture_committed = Default::default();
-        self.capture_back_committed = Default::default();
-        self.capture_incoming_committed = Default::default();
-        self.curl_bake_origin = Default::default();
-        self.incoming_bake_origin = Default::default();
-        // 同书同版本重开也真要重画一次：Document 的表留着，但这一帧仍得把首屏字形
-        // 重新 paint 进 GPUI 图集。阅读页据此罩一张纸色盖布，下一帧揭开。
-        self.open_prewarm = true;
-        self.book_id = Some(book_id);
-        self.read = store
-            .read_chapters_for_revision(book_id, fence)
-            .unwrap_or_default();
-        self.begin_reading(cx);
-        self.load_annotations();
-        self.load_bookmarks();
-        self.undo = None;
-        self.undo_seq = self.undo_seq.wrapping_add(1);
-        self.translation = None;
-        self.translation_seq = self.translation_seq.wrapping_add(1);
-        self.ai = None;
-        self.ai_seq = self.ai_seq.wrapping_add(1);
-        self.dictionary = None;
-        self.dictionary_seq = self.dictionary_seq.wrapping_add(1);
-        self.rules_draft = None;
-        self.rules_draft_seq = self.rules_draft_seq.wrapping_add(1);
-        self.close_image_viewer(cx);
-        self.rebuild_image_sequence();
-        self.stack_motion = None;
-        self.scroll_y = 0.0;
-        self.page = 0;
-        self.wheel_accum = 0.0;
-        self.content_height = 0.0;
-        self.saved_chapter = locator.chapter as usize;
-        self.saved_offset = locator.offset;
-        self.pend_restore((self.mode.is_continuous() || locator.offset > 0).then_some(locator));
-        self.refresh_content_update(cx);
-        if let Some((bookmark, id)) = self.content_version.jump_record.take() {
-            self.goto_record(bookmark, id, cx);
-        }
-        source_updates::poll_now(cx);
+        self.finish_open_common(book_id, fence, mode, locator, cx);
     }
 
     pub(in crate::ui::features::reader) fn adopt_content_update(&mut self, cx: &mut Context<Self>) {
@@ -513,7 +508,10 @@ mod tests {
         reader.update(cx, |reader, cx| reader.open_book(first.book_id, cx));
         let after = reader.read_with(cx, |reader, _| reader.book().unwrap().opened());
         assert!(Arc::ptr_eq(&before, &after));
-        assert_eq!(reader.read_with(cx, |reader, _| reader.book_id()), Some(first.book_id));
+        assert_eq!(
+            reader.read_with(cx, |reader, _| reader.book_id()),
+            Some(first.book_id)
+        );
     }
 
     #[gpui_kit::test]

@@ -222,7 +222,8 @@ impl Scene {
             let cross = if vertical {
                 x + layout.cross_baseline(line) + slide + layout.sticky_shift_for_line(ix, origin_y)
             } else {
-                top + layout.cross_baseline(line) - origin_y + layout.sticky_shift_for_line(ix, origin_y)
+                top + layout.cross_baseline(line) - origin_y
+                    + layout.sticky_shift_for_line(ix, origin_y)
             };
             for fragment in row.iter() {
                 match fragment {

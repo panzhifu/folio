@@ -1951,21 +1951,16 @@ impl ShelfView {
     /// 用 GPUI 的 `uniform_list`（等高虚拟列表）而不是把整片格子搭进一个会滚的 div：
     /// 它以「一横排」为项，每帧只渲染视区里那 `Range<usize>` 几排，架上有多少本与每帧
     /// 建出多少张卡就此脱钩。它也不走 taffy 那套完整排版，只量一项的高度按等高排
-    /// （所以只适用于等高项）—— 一横排是「封面格 + 一行书名 + 一行作者」，两行文字都
-    /// 截断，天生等高。
+    /// （所以只适用于等高项）—— 一横排是「封面格 + 一行书名 + 一行作者」，天生等高。
     ///
-    /// 滚动归这个 list 自己（它内部就是 `overflow-y: scroll` + `track_scroll`），所以这里
+    /// 滚动归这个 list 自己（内部就是 `overflow-y: scroll` + `track_scroll`），所以这里
     /// **不再**套 `Scrollable`：两层滚动会各吃一次同一根手指。滚轴由
-    /// `.vertical_scrollbar(&句柄)` 画在这一格的边沿上 —— list 自己故意不画轴。
-    /// 句柄存在 [`ShelfView::grid_scroll`] 里，不是每帧现造。
+    /// `.vertical_scrollbar(&句柄)` 画在边沿上，句柄存在 [`ShelfView::grid_scroll`]。
     ///
-    /// 排间距烘进每一项（`.py_1()`）而不是靠容器的 `gap`：虚拟列表不在项之间插空隙，
-    /// 上下各 4 就是原来 `gap_2` 那 8 的节律，头一排与尾一排也各留一点边。
-    ///
-    /// `tail` 是悬浮底栏要的那一段（Compact 档，见 `navigation::clearance`）。它加在
-    /// list **自己的 padding** 上而不是外壳的容器上：`uniform_list` 的裁剪按 `bounds`
-    /// 算、滚动上限按扣掉 padding 的 `padded_bounds` 算，于是滚动途中格子会画进栏底下，
-    /// 滚到底时最后一排正好停在栏的上沿 —— 两头都对。
+    /// 排间距烘进每项（`.py_1()`）而非容器 gap：虚拟列表不在项间插空隙，上下各 4。
+    /// `tail` 是悬浮底栏要的一段，加在 list 自己的 padding 上：裁剪按 `bounds`、
+    /// 滚动上限按扣掉 padding 的 `padded_bounds`，于是滚动中格子画进栏底、
+    /// 到底时最后一排正停在栏上沿。
     fn grid(
         &self,
         flow: Rc<[Cell]>,

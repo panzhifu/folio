@@ -26,7 +26,10 @@ pub(super) fn bind_keys(cx: &mut Context<AppShell>) {
     let hide = ConfigHolder::stealth(cx).hide_key;
     let mut bindings = Vec::new();
     for (key, action) in [
-        (&toggle, Box::new(ToggleStealth) as Box<dyn gpui_kit::Action>),
+        (
+            &toggle,
+            Box::new(ToggleStealth) as Box<dyn gpui_kit::Action>,
+        ),
         (&hide, Box::new(BossHide) as Box<dyn gpui_kit::Action>),
     ] {
         if let Ok(binding) = KeyBinding::load(key, action, None, true, None, cx) {

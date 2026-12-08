@@ -9,6 +9,7 @@ mod library;
 mod reading;
 mod speech;
 mod stealth;
+mod update;
 
 pub use account::{Account, Claim, Membership, MembershipTier, Sync, SyncProvider};
 pub use appearance::{Appearance, Mode, PageTurn, ThemeBackground};
@@ -25,6 +26,7 @@ pub use library::{Backup, Language, Library, Novel, WatchDir};
 pub use reading::{Reader, TextDirection, TocDensity};
 pub use speech::{Speech, SpeechRole};
 pub use stealth::{Stealth, StealthMode};
+pub use update::{Update, UpdateFrequency};
 
 use crate::error::IoResultExt as _;
 use crate::infra::paths;
@@ -70,6 +72,8 @@ pub struct Config {
     /// 存在根节而不在 [`Appearance`] 里：Appearance 整节是按书差量的底表，图配置
     /// 挂进去就会被逐格比进每本书的差量 —— 图是主题的属性，不是某一本书的。
     pub reading_backgrounds: BTreeMap<String, ThemeBackground>,
+    /// 启动时自动检查更新的偏好（见 [`Update`]）。
+    pub update: Update,
 }
 
 impl Default for Config {
@@ -98,6 +102,7 @@ impl Default for Config {
             logging: Logging::default(),
             stealth: Stealth::default(),
             reading_backgrounds: BTreeMap::new(),
+            update: Update::default(),
         }
     }
 }
@@ -136,6 +141,7 @@ impl Config {
         }
         self.logging = self.logging.normalized();
         self.stealth = self.stealth.normalized();
+        self.update = self.update.normalized();
         // 背景图配置：不透明度归一（坏值不当成选择），空文件名按「没配」处理 ——
         // 与 Appearance 里主题名那两条同一口径。
         for background in self.reading_backgrounds.values_mut() {
@@ -327,6 +333,9 @@ fn salvage(value: &serde_json::Value) -> Config {
     if let Some(logging) = section(value, "logging") {
         config.logging = logging;
     }
+    if let Some(update) = section(value, "update") {
+        config.update = update;
+    }
     config
 }
 
@@ -335,7 +344,7 @@ fn warn_missing_sections(value: &serde_json::Value) {
     let Some(object) = value.as_object() else {
         return;
     };
-    const SECTIONS: [&str; 7] = [
+    const SECTIONS: [&str; 8] = [
         "reader",
         "appearance",
         "library",
@@ -343,6 +352,7 @@ fn warn_missing_sections(value: &serde_json::Value) {
         "speech",
         "logging",
         "stealth",
+        "update",
     ];
     let missing: Vec<&str> = SECTIONS
         .into_iter()

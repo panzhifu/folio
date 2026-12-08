@@ -764,14 +764,25 @@ mod tests {
 
     #[test]
     fn synthetic_novels_split_with_continuous_numbering_and_lose_no_characters() {
-        let body: String = (1..=12).map(|n| format!("第{n}章 关门\u{0a}{}\u{0a}\u{0a}", "雪".repeat(900))).collect();
+        let body: String = (1..=12)
+            .map(|n| format!("第{n}章 关门\u{0a}{}\u{0a}\u{0a}", "雪".repeat(900)))
+            .collect();
         let chapters = split_with(&normalize(&body), "书名", &CompiledRules::builtin());
         assert_eq!(chapters.len(), 12, "12 章都该分出来");
         for n in 1..=12 {
-            assert!(chapters.iter().any(|c| c.title.contains(&format!("第{n}章"))), "第 {n} 章丢了");
+            assert!(
+                chapters
+                    .iter()
+                    .any(|c| c.title.contains(&format!("第{n}章"))),
+                "第 {n} 章丢了"
+            );
         }
         let kept: String = chapters.iter().filter_map(|c| c.text.inline()).collect();
-        assert_eq!(kept.chars().filter(|c| *c == '雪').count(), 12 * 900, "正文一个字都不能丢");
+        assert_eq!(
+            kept.chars().filter(|c| *c == '雪').count(),
+            12 * 900,
+            "正文一个字都不能丢"
+        );
     }
 
     /// 真书那一遍：语料在 `tests/fixtures/local/txt/`（Project Gutenberg 公版全文，不在

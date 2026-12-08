@@ -11,10 +11,10 @@ mod types;
 mod types2;
 mod types3;
 pub use cascade::cascade;
-pub use resolve_ch::styled_dom as resolve_ch;
 use derived::first_strong_direction;
 pub use grid_names::resolve_named_line;
 pub(super) use known::KNOWN_UNIMPLEMENTED;
+pub use resolve_ch::styled_dom as resolve_ch;
 pub use types::{
     BackgroundAttachment, BackgroundAxis, BackgroundEdge, BackgroundLayer, BackgroundPosition,
     BackgroundRepeat, BackgroundSize, BackgroundTile, BoxSizing, Clear, Float, GradientStop,
@@ -1074,7 +1074,11 @@ impl std::hash::Hash for ComputedStyle {
                     2u8.hash(h);
                     f(*p, h);
                 }
-                Length::Ch(units, fallback) => { 4u8.hash(h); f(*units, h); f(*fallback, h); }
+                Length::Ch(units, fallback) => {
+                    4u8.hash(h);
+                    f(*units, h);
+                    f(*fallback, h);
+                }
                 // `auto` 没有数可折，档位本身就是键里的那一格。
                 Length::Auto => 3u8.hash(h),
             }

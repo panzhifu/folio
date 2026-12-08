@@ -91,7 +91,7 @@ pub(super) fn tuning_row(page: Entity<ReadingPage>, cx: &App) -> AnyElement {
         .w_full()
         .max_w(px(LISTEN_TEXT_W))
         .mx_auto()
-        .justify_between()
+        .justify_center()
         .gap_3()
         .pb_2()
         .child(voice_button(page, cx))
@@ -127,7 +127,6 @@ fn voice_button(page: Entity<ReadingPage>, cx: &App) -> AnyElement {
         .small()
         .rounded_full()
         .icon(IconName::AudioLines)
-        .label(label.to_string())
         .tooltip(name.to_string())
         .accessibility_label(a11y)
         .dropdown_menu(move |menu, _, cx| {

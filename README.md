@@ -63,8 +63,8 @@ Notes:
 
 Packages are published on the
 [Releases](https://github.com/panzhifu/folio/releases) page, one set per tagged
-version. The app can also check that page for updates from inside
-(Settings → About), and it does so anonymously — no account, no token.
+version. The app checks that page for updates on startup by default (configure it
+in Settings → About), always anonymously — no account, no token.
 
 | Platform | Package | Notes |
 |---|---|---|

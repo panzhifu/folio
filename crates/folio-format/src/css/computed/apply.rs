@@ -18,10 +18,10 @@ pub(crate) use values::{apply_in_cascade_order, parse_inline_style};
 
 use super::{
     AlignContent, AlignItems, BackgroundClip, BorderStyle, BoxSizing, CellVAlign, ComputedStyle,
-    DecorationStyle, Direction, Display, FlexDirection, Hyphens, InlineVAlign,
-    JustifyContent, JustifySelf, KNOWN_UNIMPLEMENTED, Length, ObjectFit, Overflow, Positioning,
-    RubyAlign, RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign, TextJustify,
-    TextOrientation, TextStroke, TextTransform, Visibility,
+    DecorationStyle, Direction, Display, FlexDirection, Hyphens, InlineVAlign, JustifyContent,
+    JustifySelf, KNOWN_UNIMPLEMENTED, Length, ObjectFit, Overflow, Positioning, RubyAlign,
+    RubyPosition, SvgLineCap, SvgLineJoin, SvgPaint, TextAlign, TextJustify, TextOrientation,
+    TextStroke, TextTransform, Visibility,
 };
 use crate::css::Declaration;
 use crate::css::features;
@@ -321,12 +321,22 @@ pub(super) fn apply(
                     style.ruby_align = RubyAlign::Center;
                     true
                 }
-                "end" => { style.ruby_align = RubyAlign::End; true }
-                "justify" | "space-between" => {
-                    style.ruby_align = RubyAlign::SpaceBetween; true
+                "end" => {
+                    style.ruby_align = RubyAlign::End;
+                    true
                 }
-                "space-around" => { style.ruby_align = RubyAlign::SpaceAround; true }
-                "distribute" => { style.ruby_align = RubyAlign::Distribute; true }
+                "justify" | "space-between" => {
+                    style.ruby_align = RubyAlign::SpaceBetween;
+                    true
+                }
+                "space-around" => {
+                    style.ruby_align = RubyAlign::SpaceAround;
+                    true
+                }
+                "distribute" => {
+                    style.ruby_align = RubyAlign::Distribute;
+                    true
+                }
                 _ => false,
             }
         }
@@ -1255,7 +1265,8 @@ pub(super) fn apply(
                 if word == "inside" || word == "outside" {
                     recognized = true;
                 } else if let Some(href) = parse_url_token(part) {
-                    style.list_style_image = Some(href); recognized = true
+                    style.list_style_image = Some(href);
+                    recognized = true
                 } else {
                     return false;
                 }

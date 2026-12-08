@@ -35,9 +35,9 @@ use gpui_kit::{App, AppContext as _, TextSystem};
 use crate::ui::services::config::ConfigHolder;
 use folio_core::fonts::{self, FontFileKind};
 use folio_core::text as font_primary;
+use folio_core::text::latin_by_family;
 use folio_core::text::load::note_external_registration;
 use folio_core::text::names::LatinCoverage;
-use folio_core::text::latin_by_family;
 
 /// 开机把配置里记着的自装字体再注册一遍。在 `AppShell::boot` 里调，紧挨
 /// [`system_fonts::load_all_system_fonts`]；重活在 `background_spawn` 上跑，

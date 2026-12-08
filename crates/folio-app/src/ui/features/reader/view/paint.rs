@@ -446,10 +446,21 @@ impl Element for GlyphsElement {
             }
         });
         for note in &self.notes {
-            if !self.capture && let Mark::Note(rect, _, Some((chapter, range, id))) = note
-                && let Some(reader) = self.reader.as_ref().and_then(|r| r.upgrade()) {
+            if !self.capture
+                && let Mark::Note(rect, _, Some((chapter, range, id))) = note
+                && let Some(reader) = self.reader.as_ref().and_then(|r| r.upgrade())
+            {
                 let (rect, chapter, range, id) = (*rect, *chapter, range.clone(), *id);
-                reader.update(cx, |reader, _| note_hits::register(&reader.note_hits, reader.image_hits_frame, chapter, range, id, rect + bounds.origin));
+                reader.update(cx, |reader, _| {
+                    note_hits::register(
+                        &reader.note_hits,
+                        reader.image_hits_frame,
+                        chapter,
+                        range,
+                        id,
+                        rect + bounds.origin,
+                    )
+                });
             }
             paint_mark(note, bounds.origin, window);
         }
@@ -723,14 +734,32 @@ fn paint_run(
         let at = point(origin.x + px(x), origin.y + px(y));
         // 单个字形画不出去（缺字形、图集满）不该让整帧失败，与 gpui 一致忽略即可。
         let _ = rotate::paint_glyph_at(
-            window, at, shaped_run.font_id, glyph.id, font_size, ink, mode, rot, stroke,
-            run.font.width_value(),);
+            window,
+            at,
+            shaped_run.font_id,
+            glyph.id,
+            font_size,
+            ink,
+            mode,
+            rot,
+            stroke,
+            run.font.width_value(),
+        );
         if embolden {
             // 没有粗体面时的假粗：同一字形再压一遍，水平错开 0.5px；只动绘制不动行宽。
             let again = point(at.x + px(0.5), at.y);
             let _ = rotate::paint_glyph_at(
-                window, again, shaped_run.font_id, glyph.id, font_size, ink, mode, rot, None,
-                run.font.width_value(),);
+                window,
+                again,
+                shaped_run.font_id,
+                glyph.id,
+                font_size,
+                ink,
+                mode,
+                rot,
+                None,
+                run.font.width_value(),
+            );
         }
     });
     crate::ui::features::reader::model::perf::add(|frame| frame.glyph_ns += __t_glyph.ns());

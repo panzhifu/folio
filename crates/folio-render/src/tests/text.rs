@@ -146,15 +146,10 @@ fn text_combine_rotated_sets_the_angle_only_on_grouped_digits() {
         "邻居汉字不该转：{angles:?}"
     );
     // 竖排 rl：并格第二位沿交叉轴挪半格，据此认出两个数字片。
-    let grouped: Vec<_> = runs
-        .iter()
-        .filter(|run| run.cross_offset != 0.0)
-        .collect();
+    let grouped: Vec<_> = runs.iter().filter(|run| run.cross_offset != 0.0).collect();
     assert!(!grouped.is_empty(), "并格第二位该有交叉偏移");
     assert!(
-        grouped
-            .iter()
-            .all(|run| run.style.rotate_glyph.is_some()),
+        grouped.iter().all(|run| run.style.rotate_glyph.is_some()),
         "并格数字都转"
     );
 }
@@ -436,7 +431,13 @@ struct ZeroTen;
 
 impl Measure for ZeroTen {
     fn char_width(&self, ch: char, _font: &FontKey, size: f32) -> f32 {
-        if ch == '0' { 10.0 } else if ch == ' ' { size * 0.25 } else { size * 0.5 }
+        if ch == '0' {
+            10.0
+        } else if ch == ' ' {
+            size * 0.25
+        } else {
+            size * 0.5
+        }
     }
     fn run_metrics(&self, text: &str, _font: &FontKey, size: f32) -> LineMetrics {
         LineMetrics {
@@ -600,7 +601,11 @@ fn sticky_anchor_follows_scroll_within_its_container() {
          .s { position: sticky; top: 5px }",
         300.0,
     );
-    let anchor = layout.sticky.iter().find(|a| a.top.is_some()).expect("sticky 锚点");
+    let anchor = layout
+        .sticky
+        .iter()
+        .find(|a| a.top.is_some())
+        .expect("sticky 锚点");
     assert_eq!(anchor.top, Some(5.0));
     // 位移口径：min(max(scroll + top − static_y, 0), 包含块底约束)。
     for scroll in [0.0, anchor.static_y, anchor.static_y + 20.0, 1000.0] {
@@ -609,6 +614,9 @@ fn sticky_anchor_follows_scroll_within_its_container() {
             0.0,
             (anchor.container_height - layout.blocks[anchor.block].height).max(0.0),
         );
-        assert!((got - want).abs() < 0.01, "scroll={scroll} 的位移该是 {want}，实际 {got}");
+        assert!(
+            (got - want).abs() < 0.01,
+            "scroll={scroll} 的位移该是 {want}，实际 {got}"
+        );
     }
 }

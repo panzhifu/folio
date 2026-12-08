@@ -64,7 +64,10 @@ impl ExternalStaged {
     /// 效果，首遍捕获（`stage_with_hash` 交回路径、rename 在管线里）走这里。
     pub(crate) fn hand_off(self) -> (PathBuf, String) {
         let mut this = self;
-        (std::mem::take(&mut this.path), std::mem::take(&mut this.hash))
+        (
+            std::mem::take(&mut this.path),
+            std::mem::take(&mut this.hash),
+        )
     }
 }
 

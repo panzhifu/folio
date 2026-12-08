@@ -593,7 +593,10 @@ fn paged_collect_matches_a_single_pass() {
     let store = Store::in_memory().unwrap();
     for i in 0..5 {
         let book = store
-            .add_book(Path::new(&format!("/books/{i}.epub")), &meta(&format!("书{i}")))
+            .add_book(
+                Path::new(&format!("/books/{i}.epub")),
+                &meta(&format!("书{i}")),
+            )
             .unwrap();
         store
             .set_content_hash(book, &format!("hash-{i}"), "sha256")
@@ -649,7 +652,9 @@ fn collect_sync_still_reports_integrity_for_shared_content_hashes() {
     let right = store
         .add_book(Path::new("/books/b.epub"), &meta("书乙"))
         .unwrap();
-    store.set_content_hash(right, "hash-same", "sha256").unwrap();
+    store
+        .set_content_hash(right, "hash-same", "sha256")
+        .unwrap();
 
     assert!(matches!(
         store.collect_sync("dev", 0),

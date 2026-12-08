@@ -1,4 +1,4 @@
-//! 检查更新的应用侧：一份状态、一个入口、一条「查完了要重绘」的链。
+//! 检查更新的应用侧：一份状态、两个入口（手动按钮与启动自动检查）、一条「查完了要重绘」的链。
 //!
 //! ## 为什么状态挂 `Entity` 而不是一个 plain `Global`
 //!
@@ -15,21 +15,25 @@
 //! 唯一的硬要求是：设置那两屏的构造里要 `cx.observe` 这个实体 —— 观察者挂在构造上，
 //! 先有句柄才观察得到，见 `settings/view/desktop.rs` 与 `compact.rs`。
 //!
-//! ## 这一层不发任何请求，除非读者按了那颗按钮
+//! ## 谁会发请求
 //!
-//! 没有开机检查、没有定时轮询、没有遥测。GitHub 的匿名配额是按 IP 60 次/小时，读者的每一次
-//! 点击都在花他自己的配额 —— 这件事的默认值只能是「不点就不发生」。
+//! 手动入口 [`check`] 只由「检查更新」按钮调用；[`start_auto`] 在启动时检查一次，
+//! 由 `AppShell::boot` 接线。自动检查默认开启，读者可在「关于」页关掉。
+//! 两者共用一份实体与 [`UpdateState::busy`] 去重；失败档不合并，自动检查的
+//! 「已最新/失败」只落日志，不弹通知 —— 只有发现有新版才推给读者。
 
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::ui::platform;
+use crate::ui::services::config::ConfigHolder;
 use crate::ui::services::l10n::tr;
 use folio_core::net::remote::Transport;
 use folio_core::net::update::{self, Asset, Outcome, Release};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, Global, SharedString, WeakEntity,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Global, SharedString, Task, WeakEntity,
     Window,
 };
 
@@ -99,6 +103,8 @@ pub struct UpdateState {
     notes: Option<String>,
     /// 正在取 `notes`。这一格为真的是「别发第二次」——配额按次数算。
     notes_loading: bool,
+    /// 启动自动检查的那趟任务（保留句柄以便退出与重复启动）。
+    auto_task: Option<Task<()>>,
 }
 
 impl UpdateState {
@@ -138,7 +144,13 @@ impl UpdateState {
     ///
     /// `target` 是要收**查完那条提示**的窗，按下那一刻摘好递进来（见 [`check`]）；
     /// `None` = 没有窗可收（测试里直接驱状态机的那几条），查照查，提示不发。
-    fn check_now(&mut self, cx: &mut Context<UpdateState>, target: Option<AnyWindowHandle>) {
+    /// `auto` 决定通知策略：自动检查只在发现新版时推，已最新/失败都静默。
+    fn check_now(
+        &mut self,
+        cx: &mut Context<UpdateState>,
+        target: Option<AnyWindowHandle>,
+        auto: bool,
+    ) {
         if self.busy() {
             return;
         }
@@ -154,8 +166,11 @@ impl UpdateState {
             let outcome = work.await;
             // 状态先落实体（设置那一格自己会变字），提示从**同一次落定**里带出来：
             // 两条路念的是同一句，不会一个说「已最新」另一个说「失败了」。
-            let note = this.update(cx, |state, cx| state.settle(outcome, cx));
-            if let (Some(target), Ok(note)) = (target, note) {
+            let note = match this.update(cx, |state, cx| state.settle(outcome, auto, cx)) {
+                Ok(note) => note,
+                Err(_) => return,
+            };
+            if let (Some(target), Some(note)) = (target, note) {
                 // 推回**按下那一刻那扇窗**：`AsyncApp` 手里没有窗，`active_window()`
                 // 在 Android 上实测不可靠（`with_notes` 顶部那条注释）。
                 let _ = cx.update_window(target, |_, window, cx| {
@@ -170,11 +185,19 @@ impl UpdateState {
     ///
     /// 状态机本身只写 `status`；通知在这里一起造（而不是调用方再查一次），是因为
     /// 「念哪句」的判据就是刚落的这一档，分开写等于把同一张文案表查两遍。
+    /// `auto` 时只在发现新版时造通知：`load_config` 阶段「已最新」和「连不上」都不该
+    /// 在读者刚打开应用时弹一条 —— 手动按下按钮才需要对每一次结果作答。
     fn settle(
         &mut self,
         outcome: Result<Outcome, update::Error>,
+        auto: bool,
         cx: &mut Context<UpdateState>,
-    ) -> Notification {
+    ) -> Option<Notification> {
+        let outcome = if auto {
+            effective_outcome(outcome, &ConfigHolder::update(cx))
+        } else {
+            outcome
+        };
         match outcome {
             Ok(Outcome::Newer(release)) => {
                 tracing::info!("发现新版本 {}", release.version);
@@ -187,14 +210,17 @@ impl UpdateState {
                 self.status = Status::Current;
             }
             Err(error) => {
-                // 失败记日志、落状态；提示照发（warning 档）—— 查了没查成这件事要让
-                // 读者知道，但一次检查失败不是读者的错，所以不走打断性的弹窗。
+                // 失败记日志、落状态；手动入口的提示照发（warning 档）——
+                // 查了没查成这件事要让读者知道，自动入口则只在日志里留痕。
                 tracing::warn!("检查更新失败：{error}");
                 self.status = Status::Failed(error);
             }
-        }
+        };
         cx.notify();
-        settle_note(&self.status, cx)
+        if auto && !matches!(self.status, Status::Newer) {
+            return None;
+        }
+        Some(settle_note(&self.status, cx))
     }
 }
 
@@ -253,7 +279,100 @@ pub fn entity(cx: &mut App) -> Entity<UpdateState> {
 pub fn check(window: &mut Window, cx: &mut App) {
     let target = window.window_handle();
     let entity = entity(cx);
-    entity.update(cx, |state, cx| state.check_now(cx, Some(target)));
+    entity.update(cx, |state, cx| state.check_now(cx, Some(target), false));
+}
+
+/// 启动时检查一次新版本。
+///
+/// 由 `AppShell::boot` 在配置与窗口都就绪后调用；桌面与移动共用这一处。默认开启，
+/// 读者可在「关于」页关掉。先等 3 秒避开冷启动的封面/字体预热，再出网；
+/// `should_auto_check` 用配置的频率与上次成功时间挡住过于频繁的启动。
+/// 窗口句柄在这一刻摘下：通知要落回真实的一扇窗，Android 上 `active_window()` 不可靠。
+pub fn start_auto(window: AnyWindowHandle, cx: &mut App) {
+    let config = ConfigHolder::update(cx);
+    if !should_auto_check(&config, unix_now()) {
+        return;
+    }
+    let entity = entity(cx);
+    let weak = entity.downgrade();
+    let task = cx.spawn(async move |cx: &mut gpui_kit::AsyncApp| {
+        cx.background_executor().timer(Duration::from_secs(3)).await;
+        let started = weak
+            .update(cx, |state, cx| {
+                if state.busy() {
+                    return false;
+                }
+                state.check_now(cx, Some(window), true);
+                true
+            })
+            .unwrap_or(false);
+        // 只有真的发出这一问才记时间：忙跳过（例如读者先点了按钮）不该影响下次启动，
+        // 失败也算花过一次请求，所以照样记。
+        if started {
+            cx.update(|cx| {
+                ConfigHolder::edit_update(cx, |config| config.last_check = Some(unix_now()));
+            });
+        }
+    });
+    if let Some(old) = entity.update(cx, |state, _| state.auto_task.replace(task)) {
+        old.detach();
+    }
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// 到点了没？频率与上次检查时间都在用户配置里，这一判据可以离线测。
+pub fn should_auto_check(config: &folio_core::Update, now: i64) -> bool {
+    if !config.enabled {
+        return false;
+    }
+    match config.last_check {
+        None => true,
+        Some(last) => now >= last && (now - last) >= config.frequency.interval_secs(),
+    }
+}
+
+/// 忽略的版本按「已最新」处理：状态不让新版面板冒出来，也不推通知。
+/// 手动检查不走这里 —— 读者自己按下的那一次，仍要如实告诉他发现了什么。
+fn effective_outcome(
+    outcome: Result<Outcome, update::Error>,
+    config: &folio_core::Update,
+) -> Result<Outcome, update::Error> {
+    match outcome {
+        Ok(Outcome::Newer(release))
+            if config
+                .ignored_versions
+                .iter()
+                .any(|v| v == &release.version.to_string()) =>
+        {
+            Ok(Outcome::Current)
+        }
+        other => other,
+    }
+}
+
+/// 读者按「忽略此版本」：写进配置，让自动检查不再提醒这一版。
+pub fn ignore_version(version: &str, cx: &mut App) {
+    ConfigHolder::edit_update(cx, |config| {
+        let version = version.trim_start_matches('v').to_owned();
+        if !config.ignored_versions.contains(&version) {
+            config.ignored_versions.push(version);
+        }
+    });
+}
+
+/// 某版是否已被忽略（关于页据此决定新版面板要不要摆出来）。
+pub fn is_ignored(version: &str, cx: &App) -> bool {
+    let version = version.trim_start_matches('v');
+    ConfigHolder::update(cx)
+        .ignored_versions
+        .iter()
+        .any(|v| v == version)
 }
 
 /// 测试用：把**手上这一版**的正文预装进缓存，让「查看」那颗按钮走 [`with_notes`] 的
@@ -548,7 +667,7 @@ mod tests {
             assets: Vec::new(),
         };
         entity.update(cx, |state, app| {
-            state.settle(Ok(Outcome::Newer(release)), app)
+            state.settle(Ok(Outcome::Newer(release)), false, app)
         });
         assert!(cx.read(|cx| entity.read(cx).status() == &Status::Newer));
         assert!(cx.read(|cx| entity.read(cx).notes() == Some("改了什么")));
@@ -564,7 +683,9 @@ mod tests {
         // 而不是非要先查出一个新版本才有东西可看。
         prepared(cx);
         let entity = cx.update(|cx| cx.new(|_cx| UpdateState::default()));
-        entity.update(cx, |state, app| state.settle(Ok(Outcome::Current), app));
+        entity.update(cx, |state, app| {
+            state.settle(Ok(Outcome::Current), false, app)
+        });
         assert!(cx.read(|cx| entity.read(cx).status() == &Status::Current));
         assert!(cx.read(|cx| entity.read(cx).notes().is_none()));
         assert!(
@@ -581,7 +702,7 @@ mod tests {
         entity.update(cx, |state, _app| state.status = Status::Checking);
         assert!(cx.read(|cx| entity.read(cx).busy()));
         // `None` = 没有窗要收提示：这一条只钉「busy 挡住第二下」，不发通知。
-        entity.update(cx, |state, app| state.check_now(app, None));
+        entity.update(cx, |state, app| state.check_now(app, None, false));
         assert!(cx.read(|cx| entity.read(cx).status() == &Status::Checking));
     }
 
@@ -613,6 +734,46 @@ mod tests {
             labels.len(),
             cases.len(),
             "五档失败要念五句不同的话，那才是「三种成因三句话」那条规矩的落地：{labels:?}"
+        );
+    }
+
+    #[test]
+    fn auto_check_respects_switch_and_interval() {
+        use folio_core::{Update, UpdateFrequency};
+
+        let mut config = Update::default();
+        assert!(should_auto_check(&config, 1_000));
+        config.enabled = false;
+        assert!(!should_auto_check(&config, 1_000));
+        config.enabled = true;
+        config.frequency = UpdateFrequency::Daily;
+        config.last_check = Some(1_000);
+        assert!(!should_auto_check(&config, 1_000 + 23 * 60 * 60));
+        assert!(should_auto_check(&config, 1_000 + 24 * 60 * 60));
+        // 时钟回拨不当成新检查。
+        assert!(!should_auto_check(&config, 500));
+    }
+
+    #[test]
+    fn ignored_version_becomes_current_for_auto_checks() {
+        use folio_core::Update;
+        use update::Version;
+
+        let mut config = Update::default();
+        config.ignored_versions = vec!["0.2.0".into()];
+        let release = Outcome::Newer(Release {
+            version: Version {
+                major: 0,
+                minor: 2,
+                patch: 0,
+                pre: None,
+            },
+            notes: String::new(),
+            assets: Vec::new(),
+        });
+        assert_eq!(
+            effective_outcome(Ok(release), &config).unwrap(),
+            Outcome::Current
         );
     }
 }

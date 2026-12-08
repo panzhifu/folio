@@ -108,7 +108,10 @@ mod tests {
         assert_eq!(resolve("mi sans"), Some(canonical.to_string()));
         assert_eq!(resolve("MI-SANS"), Some(canonical.to_string()));
         assert_eq!(resolve("小米兰亭 Pro"), Some(canonical.to_string()));
-        assert_eq!(resolve("Folio Test Alias MiSans"), Some(canonical.to_string()));
+        assert_eq!(
+            resolve("Folio Test Alias MiSans"),
+            Some(canonical.to_string())
+        );
         assert_eq!(resolve("Folio Test Alias Not Registered"), None);
     }
 

@@ -228,7 +228,6 @@ impl ReaderSession {
             ..
         } = frame;
         let ContinuousArm { backdrops, out } = arm;
-        let font_cache = &mut self.font_cache;
         // —— 连续滚动：锚章 ± 窗口拼成一条全局坐标 ——
         // 0. 章盒里正文之前那一截（页眉带 + 安全区）先报进链：`placements` 的
         //    章高要按**画出来的**那一段量，否则每章末尾都会漏出这一截字，
@@ -248,22 +247,10 @@ impl ReaderSession {
         });
         // 2. 按当前（上一帧的）坐标链记下视口顶：排版收完结果好补偿。
         let snapshot = book.spine_snapshot(self.scroll_y, chapter_gap);
-        // 3. 排版：锚章先提交（恢复落点等它），邻居随后。连续模式只排版
-        //    不切片（一片高 0 是「不分片」的哨兵值）。
-        //
-        // **递给排版的纵轴基准是整窗高**：连续滚动这一档
-        // `Viewport.viewport_height` 只当排版的 `page_height` 用（切片高是 0，
-        // 不参与），而它决定「整章只有一张图」那一档把章撑到多高。
-        //
-        // 从前按「纸高」= 窗高 − `reserve.height`（状态栏 + 手势条）算，背板也按同一个数铺；
-        // 但背板是**出血图**：它要盖住状态栏与手势条（`bare_bands` 已让开读数带），盒子却
-        // 在安全区以内 —— 挑图与 `cover/contain` 又都按**整窗**比例算，`cover` 按宽放大后
-        // 图比盒子高出 `reserve.height`，`background-position: center` 上下各裁一半：
-        // 封面顶部被切掉约半个状态栏那么高（读者报的「封面上面被裁切一部分」）。
-        //
-        // 盒子、挑图、`cover/contain` 判定三处从此同一个数（整窗），封面
-        // `0~slim` 那种与屏同比例的一张就是严丝合缝。章高也跟着整窗走，
-        // 「撑到哪一格就铺到哪一格」仍然成立，不会压到下一章头上。
+        // 3. 排版：锚章先提交（恢复落点等它），邻居随后。连续模式只排版不切片。
+        // 纵轴基准用**整窗高**：`viewport_height` 只当排版的 `page_height`，而它
+        // 决定「整章只有一张图」那一档把章撑到多高。盒子、挑图、`cover/contain`
+        // 三处从此同一个数（整窗）—— 早先按纸高铺出血图，封面顶部被状态栏裁掉一截。
         let window_h = f32::from(window.viewport_size().height);
         let __t = crate::ui::features::reader::model::perf::Timer::start();
         for doc in book.docs_mut() {
@@ -337,6 +324,7 @@ impl ReaderSession {
         // 谁更像这块屏，就挑谁。
         let want_aspect = viewport_width / window_height.max(1.0);
         out.page_art = current_page_art(book, want_aspect);
+        // 固定底图的换章接续在 `painted_y` 算出之后判定（要拿它当滑动进度）。
         // 7. 总高与夹取：全局坐标里「滚到底」是整条链的末端。
         self.content_height = book.content_height(chapter_gap);
         let max_scroll = (self.content_height - viewport_height).max(0.0);
@@ -355,10 +343,23 @@ impl ReaderSession {
             None => self.scroll_y,
         };
         self.scroll_painted = painted_y;
-        // 整页画的背板：每章各一张、跟着这一章滚，铺满整窗；逐章画、后章盖前章，
-        // 图与图之间就不会有缝。`background-attachment: fixed` 例外：只画锚章那一张，
-        // 矩形钉在视口上（top=0、整窗高），滚动时不随章走；邻章的 fixed 背景跳过，
-        // 免得多张钉视口的图叠在一起。非 fixed 的整页画仍逐章铺。
+        // 固定底图接续：旧图跟手指滑走、新图从下方接上（d = painted_y - boundary）。
+        // 只在上一张 fixed 章 != 锚章时接续；章内滚动底图照旧钉视口。
+        // 离散翻页跨章瞬移，不在这一档。
+        let anchor = book.chapter_index();
+        let slide_active = self.fixed_slide_active(anchor);
+        let (slide_old_top, slide_new_top, slide_done) = if slide_active {
+            let boundary = book.base_of(anchor, chapter_gap).unwrap_or(painted_y);
+            super::art::slide_offsets(boundary, painted_y, window_h)
+        } else {
+            (0.0, 0.0, false)
+        };
+        if slide_done {
+            self.clear_fixed_art();
+        }
+        out.fade_active = slide_active && !slide_done;
+        // 整页画背板每章一张、后章盖前章不留缝；fixed 例外只画锚章那张、
+        // 矩形钉视口（top=0、整窗高），邻章 fixed 跳过免得叠图。非 fixed 逐章铺。
         let size = window.viewport_size();
         let anchor = book.chapter_index();
         // 背板铺这一章自己的盒子：图顶 = 章盒顶，不让开 `content_top`（章高已把上一章
@@ -407,6 +408,23 @@ impl ReaderSession {
                 out.neighbour_backdrop = true;
             }
         }
+        // 旧图顺着 `slide_old_top` 滑走（不用透明度），新图从下方贴着接上，盖满视口。
+        if out.fade_active
+            && let Some(old) = &self.previous_fixed_art
+            && let Some(doc) = book.span_doc(old.chapter)
+        {
+            super::backdrop_fade::paint_old_backdrop(
+                &old.pictures,
+                slide_old_top,
+                f32::from(size.width),
+                f32::from(size.height),
+                doc,
+                &atlas,
+                view,
+                backdrops,
+                cx,
+            );
+        }
         if let Some(art) = &out.page_art
             && let Some(doc) = book.span_doc(art.chapter)
         {
@@ -426,6 +444,8 @@ impl ReaderSession {
                 height,
                 f32::from(size.height),
             );
+            // 接续中叠 `slide_new_top` 从下方接上；平时为 0 照旧钉视口。
+            let top = top + if art.fixed { slide_new_top } else { 0.0 };
             let pictures = scroll_art_pictures(art, f32::from(size.width), height, doc.images());
             if let Some(decor) = crate::ui::features::reader::view::scene::backdrop_decor(
                 &pictures,
@@ -436,6 +456,10 @@ impl ReaderSession {
                 doc.images(),
             ) {
                 backdrops.extend(decoration_child(decor, &atlas, view, cx));
+            }
+            // 稳定帧记下当前 fixed 底图，供下次换章接续。接续中不覆盖旧图。
+            if art.fixed && !out.fade_active {
+                self.record_fixed_art(art.chapter, art.pictures.clone());
             }
         }
         // 整页画（单图页或固定底图章）一律让读数带透明：底图要铺到状态栏与
@@ -453,17 +477,8 @@ impl ReaderSession {
         // 8. 可见带 → 逐章切场景：每章用自己的排版与图片索引，
         //    换算只差一个章基线。没排完的章不进链，自然一帧都不画。
         let band = painted_y..(painted_y + viewport_height);
-        // 读数带只给**没有可读正文**的整页画让路（封面、整页插图页）：这种
-        // 页上的字与底图是同一张画，把画夹进两条带子之间会切掉上下两条。
-        //
-        // 有正文的章反过来 —— 底图只铺内容区、两条带子照常不透明
-        // （2026-11-01 深夜读者改的口径）。否则《诡秘之主》`body.fm1` 那一族
-        // （固定底图 + 二十来屏人物志）滚到哪一屏都全屏：页眉那行章名直接压在
-        // 正文上、正文压进页脚，全屏档的规矩被套到了正文页头上。
-        // 判据是 `Document::has_text`（有非空白字符），不是「有没有字宽」——
-        // 卷首常摆一行 `&nbsp;` 把根撑开，那种仍算没有正文。
-        // 整页画一律让读数带透明：底图铺到状态栏与手势条，字压在画上是
-        // 作者自己的摆法（2026-11-01 深夜读者重新拍板：诡秘分页也要全屏）。
+        // 整页画一律让读数带透明（底图铺满状态栏与手势条）；有正文的章也如此，
+        // 判据 `Document::has_text`，卷首 `&nbsp;` 撑根那种仍算无正文。
         out.bare_bands = out.page_art.is_some();
         // 整页画那一章按**窗口**坐标画，可见的不是内容区那 719，而是整扇窗：
         // 上沿多安全区、下沿多页脚那一段。它的裁剔带要跟着加长，否则页底
@@ -516,6 +531,9 @@ impl ReaderSession {
                 out.spoken.extend(spoken_lines(doc, lines.clone()));
             }
             let __t = crate::ui::features::reader::model::perf::Timer::start();
+            // `font_cache` 就地声明：前面底图那段要读写 `self.previous_fixed_art`，
+            // 提前借它会把 `self` 占住；这里用完即弃。
+            let font_cache = &mut self.font_cache;
             let mut scene = Scene::build(
                 doc,
                 font_cache,
@@ -1477,9 +1495,12 @@ impl ReaderSession {
             let mut page_bands = Vec::new();
             // 整页画、或出了版心的满宽大图都按整张纸裁，否则静止切两边、滑动放开就是「照片变宽」。
             let bare_page = scenes.iter().any(|scene| {
-                scene.picture.is_some() || scene.art_drawn || scene.scene.images.iter().any(|img| {
-                    img.x < paper.content.x - 0.5 || img.x + img.width > paper.content.right() + 0.5
-                })
+                scene.picture.is_some()
+                    || scene.art_drawn
+                    || scene.scene.images.iter().any(|img| {
+                        img.x < paper.content.x - 0.5
+                            || img.x + img.width > paper.content.right() + 0.5
+                    })
             });
             // 收谁进捕获副本按场景自己的旗子判，不按角色：单页折页的进场页是
             // `Incoming` 角色，但它同时要写一份背面（目标页整张）。
@@ -1592,17 +1613,9 @@ impl ReaderSession {
                 .left(px(offset.0))
                 .top(px(offset.1))
                 .size_full()
-                // 装饰层（作者写的底色、边框、背景图）必须**绝对定位**地铺在纸的原点：
-                // `div` 默认按块自上而下摆，字形那一层（`GlyphsElement`）又要
-                // 100% × 100%，两个兄弟一前一后写，后一个就被排到纸的**下面一整张纸高**
-                // 之外（宿主测试量到 y = 520，纸高也正好 520），再被外层 `overflow_hidden`
-                // 裁掉。字形自己按绝对坐标自绘，所以屏上「字的排版还在」，消失的只是
-                // 装饰那些普通 `div` —— 症状正是「标题的底色与边框整块不见」。
-                //
-                // 顺序在字形**之前**：底色在字下，与浏览器一致；边框虽然可以压在字上，
-                // 但同一层里没这个区分，垫在底下最安全（旧那一版的 `column` 装配也是
-                // 先装饰、后字形）。
-                //
+                // 装饰层绝对定位铺在纸原点、且排在字形之前：否则 `div` 默认块排把
+                // 两兄弟前后叠成一整张纸高（测试量到 y=520），后被 `overflow_hidden`
+                // 裁掉 —— 症状是「标题底色与边框整块不见」。底色在字下与浏览器一致。
                 // 这一层挂 id 是给宿主测试量原点用的：字形那一层按绝对坐标自绘，位置
                 // 挪了也看不出来；装饰是普通 `div`，被挤出去就整块消失 —— 正是这次的
                 // 病。`a_paged_paper_puts_its_decor_layer_at_the_paper_origin` 钉着它。
@@ -1936,19 +1949,9 @@ fn paint_picture_page(ask: PicturePageAsk<'_>, scene: &mut Scene, out: &mut Fram
             stack_incoming: false,
             clip: None,
         });
-        // 整页图只由上面那一条 `VisibleImage` 画，不再另铺一层背板。
-        //
-        // 从前停稳帧（`turn.is_none()`）还按 `full_page_picture` + `backdrop_decor`
-        // 补一层同图背板，理由是「把画铺到状态栏 / 手势条那两条」。但那条 `VisibleImage`
-        // 的盒子已经是整窗（`page_x/page_w` 来自整窗宽、`art_top = 0`、`page_h =
-        // window_height`），本身就盖满安全区，背板从未提供额外覆盖。
-        //
-        // 它真正带来的是同一张图的**第二套宽度**：背板用 `natural_size`（manifest 声明
-        // 尺寸）算 `background-size: contain` 的格子、`img.size_full()` 铺进去；实时层用
-        // 解码后的真实像素算 `object-fit: contain`。两张比例一旦不同（真书里声明尺寸与
-        // EXIF 旋转后的实际像素不一致很常见），停稳帧就在实时层留白处露出一条不同宽度
-        // 的边，而翻页动画那一帧没有背板 —— 读起来正是「翻动时宽度一致、停稳一瞬变窄」。
-        // 去掉它，整页图在翻动与停稳之间只有一个尺寸源、一个绘制层。
+        // 整页图只由上面那条 `VisibleImage` 画，不再另铺背板：那条盒子已是整窗，
+        // 背板不给额外覆盖，反而带来第二套宽度（声明尺寸 vs 解码像素），停稳一瞬
+        // 会露出一条不同宽度的边 —— 去掉它，翻动与停稳只有一个尺寸源。
     }
 }
 

@@ -171,9 +171,7 @@ pub struct ReadingPage {
     /// 外壳进场横移的当前位移（逻辑像素）。捕获层要把这一格抵消掉，才能在整个
     /// 280 ms 进场期间按**最终位置**烘页，而不是等层停稳。
     pub(in crate::ui::features::reader) enter_shift: f32,
-    /// 开书那一趟的纸色盖布是否已经在等下一帧收回。`ReaderSession::open_prewarm`
-    /// 为真期间正文照常把首屏字形画进图集，这一层只负责盖住它，动画走完再揭开。
-    /// 这面旗只防重复排下一帧回调，不决定盖布在不在场（在场与否每帧读会话）。
+    /// 开书盖布等下一帧收回的旗。`open_prewarm` 期间正文照常画进图集，这层只盖住它。
     open_veil_clearing: bool,
     /// 顶上那条系统状态栏 / 挖孔占掉多高（逻辑像素）。见 [`shell::reading_top_inset`]。
     ///
@@ -1075,18 +1073,6 @@ impl ReadingPage {
             .reader
             .read_with(cx, |reader, _| reader.chapter_title_at(chapter))
             .into();
-        let position: SharedString = self
-            .listen_script
-            .as_ref()
-            .zip(active)
-            .map(|(script, ix)| {
-                SharedString::from(tf(
-                    cx,
-                    "listen.position",
-                    &[("index", &(ix + 1)), ("total", &script.sentences.len())],
-                ))
-            })
-            .unwrap_or_else(|| SharedString::from(&*chapter_title));
 
         let body = match self.listen_face {
             ListenFace::Cover => {
@@ -1128,7 +1114,6 @@ impl ReadingPage {
                         )
                     })
                     .child(div().text_sm().text_color(muted).child(chapter_title))
-                    .child(div().text_xs().text_color(muted).child(position.clone()))
                     .into_any_element()
             }
             ListenFace::Text => {
@@ -1373,7 +1358,7 @@ impl ReadingPage {
         let tuning_row = listen_controls::tuning_row(cx.entity().clone(), cx);
         let chapter_row = listen_controls::chapter_row(
             chapter_progress,
-            position,
+            SharedString::default(),
             cx.entity().clone(),
             can_prev,
             can_next,
@@ -1795,19 +1780,11 @@ impl ReadingPage {
             .update(cx, |reader, cx| reader.advance_chapter(delta, cx));
     }
 
-    /// 脚注弹层：从读者点的那一处长出来的一张小纸片，用 gpui-kit 的 [`Popover`]。
-    ///
-    /// 正文是**画出来的**字与图，不是一棵按链接分好的元素树 —— 没有现成的「标记元素」
-    /// 可以当触发器。所以这里放一个**零尺寸的触发器**在锚点上，`Popover` 拿它的 bounds
-    /// 定位；开关由会话的状态控制（`open(true)`），点别处 / 按返回把状态清掉，这一格
-    /// 下一帧自然消失。
-    ///
-    /// 锚是 `TopCenter` 加 `arrow(true)`：卡片顶边居中挂在标记下缘，那枚小三角从顶边
-    /// 长出去、尖正对标记 —— 与划词那条浮条同一族（浮条的尾巴在 `selection::menu_tail`）。
-    /// 夹边交给弹层自己（离屏边 8 像素），所以短的一条注文真的居中在标记上方，而不是
-    /// 按最宽那一档偏到左边去。
-    ///
-    /// 宽度给上限而不是铺满：一条注文常常只有一句，铺满整屏读起来像一屏正文。
+    /// 脚注弹层：正文是画出来的字与图、没有现成的「标记元素」当触发器，所以在锚点放
+    /// 一个零尺寸触发器，`Popover` 拿它的 bounds 定位，开关由会话状态控制。锚取
+    /// `TopCenter` + `arrow(true)`，卡片顶边居中挂在标记下缘、小三角正对标记；夹边
+    /// 交给弹层自己，短的注文也居中在标记上方。宽度给上限不铺满 —— 一句注文铺满
+    /// 整屏读起来像一屏正文。
     fn footnote_popover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let note = self.reader.read(cx).footnote()?;
         let text = note.text.clone();
@@ -2102,10 +2079,8 @@ impl Render for ReadingPage {
         // 不是底栏之上再叠一张小卡。自动被别处停掉（滚了一下 / 听书起念 / 读到书末）
         // 时这一格当场变 false，下一帧底栏自己回来，不必逐个停自动的入口补一句。
         let auto_on = self.reader.read(cx).auto_on();
-        // 开书盖布：正文照常出元素树，首屏字形这一帧真进图集；盖布只用不透明度
-        // 把「书刚翻开」这件事讲出来。短到 140 ms，reduced-motion 下直接是终态，
-        // 一帧都不挂。它不推任何几何，所以不会和外壳那一趟 280 ms 横移打架。
-        // 结束那一帧再揭，宁可在纸色里多待一会儿，也别让预热没做完的字露出来。
+        // 开书盖布：正文照常把首屏字形画进图集，这层只盖住它 140ms 再淡出。
+        // reduced-motion 下 Presence 直接到终态（progress=1），这一格整条不挂。
         let open_prewarm = self.reader.read(cx).open_prewarm;
         let veil_transition = if nav_duration_for(
             cx.reduce_motion(),
@@ -2172,9 +2147,12 @@ impl Render for ReadingPage {
             })
             .text_color(paper.fg)
             .child(column);
-        // 盖布只盖到正文那一栏，目录/设置那几层挂在它上面（见下面）。它是最后一层
-        // 正文装饰：没有点击、没有手势、没有几何，只有纸色淡出。reduced-motion 下
-        // Presence 是稳定的 Present（progress=1），这一格整条不挂。
+        // 目录那一屏最后挂：`anchored` 层按登记的先后决定谁在上面，它盖的是整块窗口，
+        // 顶栏底栏因此压在遮罩下面（让那 172 像素反而会让读者以为底栏还能点，而那一击的
+        // 真实归属是遮罩）。它每帧都构造，收着时也构造 —— 弹簧的采样在里面（见
+        // `TocPanel::render` 与 `widgets::bottom_sheet` 那段模块注释）。右上角「⋯」那条
+        // 菜单是 gpui-kit 自己的 `PopupMenu`，由那颗按钮按下时挂进它自己的浮层。
+        // 盖布盖在正文上、目录/设置挂在它上面：无点击无手势，只有纸色淡出。
         if veil_sample.should_render() && veil_sample.progress < 1.0 {
             root = root.child(
                 div()
@@ -2187,11 +2165,6 @@ impl Render for ReadingPage {
                     .into_any_element(),
             );
         }
-        // 目录那一屏最后挂：`anchored` 层按登记的先后决定谁在上面，它盖的是整块窗口，
-        // 顶栏底栏因此压在遮罩下面（让那 172 像素反而会让读者以为底栏还能点，而那一击的
-        // 真实归属是遮罩）。它每帧都构造，收着时也构造 —— 弹簧的采样在里面（见
-        // `TocPanel::render` 与 `widgets::bottom_sheet` 那段模块注释）。右上角「⋯」那条
-        // 菜单是 gpui-kit 自己的 `PopupMenu`，由那颗按钮按下时挂进它自己的浮层。
         root = root.child(self.toc.clone());
         // 阅读设置那张卡片挂在目录之后：两块弹层由底栏那两颗入口互斥地打开（见
         // [`ReadingPage::toggle_settings`] 与 [`ReadingPage::toggle_toc`]），真叠到一处时
@@ -2272,10 +2245,7 @@ impl Render for ReadingPage {
         // 听书那一屏压在所有弹层与图片查看器之上：它是一块整窗的专用屏，开着的时候
         // 底下那些浮层都不该再露出来。亮度那一层照旧最上面（它说的是「这块屏」）。
         root = root.children(self.listen_overlay(window, cx));
-        // 盖布揭掉不靠定时器：排版落到当前这一代后才排下一帧回调，回调跑在那一帧
-        // 绘制前，把会话那面旗收掉并 notify。早一步揭开会在首屏字形还没画过时露白；
-        // 排版没就绪时根本不排，等后台排版那一帧自己 notify 进来。
-        // `on_next_frame` 自己制造帧需求，不从 render 里 notify。
+        // 盖布不靠定时器：排版落到当前这一代后下一帧回调收旗，早揭会露白。
         if open_prewarm && !self.open_veil_clearing && self.reader.read(cx).open_prewarm_ready() {
             self.open_veil_clearing = true;
             cx.on_next_frame(window, |this, _, cx| {

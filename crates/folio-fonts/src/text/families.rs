@@ -25,7 +25,7 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// 子集字体家族名的标记（见 `text::load::rename_subset_family`）。这些名字只属于某一本
 /// 书的某个字符集，不能出现在「读者可选的正文家族」里。
@@ -134,6 +134,42 @@ pub fn bump_families_revision() {
     revision().fetch_add(1, Ordering::Relaxed);
 }
 
+/// 进程级字体名快照：`all_font_names()` 每次都枚举整张字体表并排序去重、分配新
+/// `Vec<String>`，冷启动一条链上要调三四次。这里按 [`families_revision`] 缓存，
+/// 所有字体表变更路径都会推它，故失效语义与每次现算等价。调用方给 `fill` 现算。
+///
+/// 并发正确性：`fill`（枚举字体表）与 revision 读之间存在竞态 —— 若在读取 revision
+/// 之后、枚举途中字体表变了，就会把「标着旧 rev 却是新表」的快照存进去，导致同
+/// 一 rev 的两个调用点拿到不同内容（度量与绘制分叉 = 文字重叠）。因此 fill 前后
+/// 各读一次 revision，只有两次相等才认定这次快照稳定、可缓存；否则返回刚枚举的
+/// 结果但不入缓存，下一调用自然重算。
+pub fn cached_known_families(mut fill: impl FnMut() -> Vec<String>) -> Arc<Vec<String>> {
+    static SLOT: OnceLock<Mutex<Option<(u64, Arc<Vec<String>>)>>> = OnceLock::new();
+    let slot = SLOT.get_or_init(|| Mutex::new(None));
+    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+    cached_impl(&mut guard, families_revision, &mut fill)
+}
+
+/// 纯逻辑：命中同 revision 的快照直接返回；否则枚举一次，前后两次 revision 相等
+/// 才入缓存（保证标着的 rev 与内容同一代，度量与绘制不会分叉）。
+fn cached_impl(
+    slot: &mut Option<(u64, Arc<Vec<String>>)>,
+    revision: impl Fn() -> u64,
+    fill: &mut impl FnMut() -> Vec<String>,
+) -> Arc<Vec<String>> {
+    let rev_before = revision();
+    if let Some((saved_rev, names)) = slot.as_ref() {
+        if *saved_rev == rev_before {
+            return names.clone();
+        }
+    }
+    let names = Arc::new(fill());
+    if revision() == rev_before {
+        *slot = Some((rev_before, names.clone()));
+    }
+    names
+}
+
 /// 记一份字体报出来的家族名与它能不能当 primary。同名后来出现带 `m` 的脸时撤销。
 pub fn note_face(name: &str, latin: bool) {
     let mut set = registry().lock().unwrap_or_else(|e| e.into_inner());
@@ -168,8 +204,10 @@ pub fn usable_names(names: Vec<String>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::{
-        bump_families_revision, families_revision, is_book_family, is_user_family,
+        bump_families_revision, cached_impl, families_revision, is_book_family, is_user_family,
         note_book_family, note_face, note_user_family, retire_family, usable, usable_names,
     };
 
@@ -216,6 +254,54 @@ mod tests {
         bump_families_revision();
         bump_families_revision();
         assert!(families_revision() >= before + 2);
+    }
+
+    /// 同 revision 命中快照：fill 只跑一次，返回同一份 Arc；revision 变了重算。
+    #[test]
+    fn the_known_family_snapshot_is_reused_until_the_revision_moves() {
+        use std::cell::Cell;
+        let mut slot = None;
+        let calls = Cell::new(0);
+        let rev = Cell::new(7u64);
+        let mut fill = || {
+            calls.set(calls.get() + 1);
+            vec!["Folio Test A".to_string(), "Folio Test B".to_string()]
+        };
+        let current = || rev.get();
+        let first = cached_impl(&mut slot, current, &mut fill);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(first.as_slice(), &["Folio Test A", "Folio Test B"]);
+        let second = cached_impl(&mut slot, current, &mut fill);
+        assert_eq!(calls.get(), 1, "同 revision 不该再枚举字体表");
+        assert!(Arc::ptr_eq(&first, &second));
+        rev.set(8);
+        let third = cached_impl(&mut slot, current, &mut fill);
+        assert_eq!(calls.get(), 2, "revision 变了要重算");
+        assert!(!Arc::ptr_eq(&first, &third));
+    }
+
+    /// fill 途中字体表变了（revision 前后不等）：结果照返回，但绝不能入缓存 ——
+    /// 否则同一 rev 的两个调用点会拿到不同代的表，度量与绘制分叉就是文字重叠。
+    #[test]
+    fn a_snapshot_taken_across_a_font_table_change_is_not_cached() {
+        use std::cell::Cell;
+        let mut slot = None;
+        let rev = Cell::new(7u64);
+        let fills = Cell::new(0);
+        // 每次 fill 都推一格 revision，模拟「枚举途中注册了随书字体」。
+        let mut fill = || {
+            fills.set(fills.get() + 1);
+            rev.set(rev.get() + 1);
+            vec!["Folio Test Mid-Fill".to_string()]
+        };
+        let current = || rev.get();
+        let first = cached_impl(&mut slot, current, &mut fill);
+        assert_eq!(first.as_slice(), &["Folio Test Mid-Fill"]);
+        assert!(slot.is_none(), "前后 revision 不等，不许入缓存");
+        // 下一次调用仍要重新枚举（没有命中旧快照）。
+        let fills_before = fills.get();
+        let _ = cached_impl(&mut slot, current, &mut fill);
+        assert!(fills.get() > fills_before, "不该复用那张跨越变化的快照");
     }
 
     /// 读者自装的家族：登记后认得出；退休后从可选名单里消失（字节还驻留在

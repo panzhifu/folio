@@ -359,15 +359,12 @@ mod mobile {
                     .map_err(|e| format!("cache path: {e:?}"))?;
                 Ok(gpui_mobile::android::jni::get_string(env, &path))
             })?;
-            let name = format!(
-                "book-audio-{:016x}.audio",
-                {
-                    use std::hash::{Hash, Hasher};
-                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                    href.hash(&mut hasher);
-                    hasher.finish()
-                }
-            );
+            let name = format!("book-audio-{:016x}.audio", {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                href.hash(&mut hasher);
+                hasher.finish()
+            });
             let temp = PathBuf::from(dir).join(name);
             std::fs::write(&temp, bytes).map_err(|e| format!("临时文件写入失败: {e}"))?;
             Ok(temp)

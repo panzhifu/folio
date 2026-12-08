@@ -46,8 +46,14 @@ pub use folio_model::reading::BookSettings;
 /// 反过来，`Appearance` 里其余的格子（亮度、翻页方式与时长、划词默认样式）
 /// **默认就可覆盖** —— 新增一格时不用回来改这里，除非它像上面几格一样不归单本书。
 /// 有测试钉住这条口径，见本文件底部。
-pub const APPEARANCE_GLOBAL_ONLY: &[&str] =
-    &["mode", "light", "dark", "reading_mode", "reading_theme", "keep_screen_on"];
+pub const APPEARANCE_GLOBAL_ONLY: &[&str] = &[
+    "mode",
+    "light",
+    "dark",
+    "reading_mode",
+    "reading_theme",
+    "keep_screen_on",
+];
 
 /// 咬着 `Reader` / `Appearance` 的那半行为：差量怎么盖回默认、生效值怎么记回差量。
 ///

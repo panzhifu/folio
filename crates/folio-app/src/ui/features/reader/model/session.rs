@@ -21,7 +21,9 @@ use folio_core::content::format::css::PageMargins;
 use folio_core::store::{Annotation, Bookmark, Store};
 use folio_core::{BookSettings, Locator, PageTurn, Reader};
 pub(in crate::ui::features::reader) use note_hits::NoteHit;
+mod fixed_fade;
 pub(in crate::ui::features::reader) mod note_hits;
+pub(in crate::ui::features::reader) use fixed_fade::FixedArtFade;
 
 use gpui_kit::base::SelectionEdge;
 use gpui_kit::{App, AppContext as _, Bounds, Context, Entity, Pixels, Point, SharedString, Task};
@@ -316,17 +318,12 @@ pub struct ReaderSession {
     /// 已滚过的像素（内容坐标，向下为正）。只在连续滚动里有意义。
     pub(in crate::ui::features::reader) scroll_y: f32,
     /// 上一次渲染帧看见的 `scroll_y` 与那一刻，用来判「在滑 / 停住了」。
-    ///
-    /// 只影响**排哪一档**（详见 `view::body` 的 `scrolling`）：滑动中只铺 720 预览，
-    /// 停下再补高清。判据是「最近 150 ms 里挪了视口的 3% 以上」—— 见
-    /// [`ReaderSession::mark_scroll`]。
+    /// 只影响**排哪一档**：滑动中只铺 720 预览，停下再补高清（判据见 `mark_scroll`）。
     pub(in crate::ui::features::reader) scroll_probe: (f32, Option<std::time::Instant>),
     /// 上一次见到的 `scroll_y`（`scroll_probe` 的上一帧那一半，判方向用）。
     pub(in crate::ui::features::reader) scroll_last: f32,
     /// 放大视图**最后一次挪动**的时刻（矩形或倍率变了就算挪）；`None` = 没在放大。
-    ///
-    /// 停够 [`REGION_SETTLE`] 才排那一趟 4096 的区域重画 —— 手在动的每一帧都排一次，
-    /// 等于把栅格化的钱花在读者的手指上（与「滑动中只铺预览」同一条理由）。
+    /// 停够 [`REGION_SETTLE`] 才排 4096 区域重画 —— 每帧都排等于把钱花在手指上。
     pub(in crate::ui::features::reader) region_moved_at: Cell<Option<Instant>>,
     /// 此刻叠在放大视图上的那一块（见 [`PinnedRegion`]）。
     pub(in crate::ui::features::reader) region_pinned: RefCell<Option<PinnedRegion>>,
@@ -334,6 +331,8 @@ pub struct ReaderSession {
     /// 而绘制与命中两处都必须读它而不是 `scroll_y`：用后者命中的话，补间走完之前
     /// 按在某个字上的手指会算到隔壁那一行去（起点也从这里取，见 [`Turn::scroll`]）。
     pub(in crate::ui::features::reader) scroll_painted: f32,
+    /// 上一帧的固定底图（换成 duration=0 时只是「上一次 fixed 章」的记录）。
+    pub(in crate::ui::features::reader) previous_fixed_art: Option<FixedArtFade>,
     /// 分页 / 双页这一帧的当前页偏了多少（平移翻页期间非零，定住时是 `(0, 0)`）。
     ///
     /// 由渲染帧按当前页写入，命中换算（`selection.rs` 的 `to_layout`）减掉同一个
@@ -722,6 +721,7 @@ impl ReaderSession {
             region_moved_at: Cell::new(None),
             region_pinned: RefCell::new(None),
             scroll_painted: 0.0,
+            previous_fixed_art: None,
             page_shift: (0.0, 0.0),
             turn: None,
             pending_turn: None,
@@ -765,7 +765,10 @@ impl ReaderSession {
             saved_offset: 0,
             store,
             book_id: None,
-            font_cache: FontCache::new(cx.text_system().all_font_names()),
+            font_cache: FontCache::new(
+                (*folio_core::text::cached_known_families(|| cx.text_system().all_font_names()))
+                    .clone(),
+            ),
             cache_control: super::memory::CacheControl::default(),
             book_fonts_rev: 0,
             atlas: crate::ui::features::reader::model::image_atlas::ImageAtlas::entity(cx),
@@ -928,6 +931,7 @@ impl ReaderSession {
             region_moved_at: Cell::new(None),
             region_pinned: RefCell::new(None),
             scroll_painted: 0.0,
+            previous_fixed_art: None,
             page_shift: (0.0, 0.0),
             turn: None,
             pending_turn: None,
@@ -975,7 +979,10 @@ impl ReaderSession {
             store,
             book_id,
             // 设备字体表在这里读一次；换书（可能注册了新内嵌字体）时由 `open_book` reset。
-            font_cache: FontCache::new(cx.text_system().all_font_names()),
+            font_cache: FontCache::new(
+                (*folio_core::text::cached_known_families(|| cx.text_system().all_font_names()))
+                    .clone(),
+            ),
             cache_control: super::memory::CacheControl::default(),
             atlas: crate::ui::features::reader::model::image_atlas::ImageAtlas::entity(cx),
             selection: None,
@@ -1538,7 +1545,12 @@ impl ReaderSession {
             .cloned()
     }
 
-    pub(in crate::ui::features::reader) fn note_hit_at(&self, at: Point<Pixels>) -> Option<NoteHit> { note_hits::note_hit_at(&self.note_hits, self.image_hits_frame, at) }
+    pub(in crate::ui::features::reader) fn note_hit_at(
+        &self,
+        at: Point<Pixels>,
+    ) -> Option<NoteHit> {
+        note_hits::note_hit_at(&self.note_hits, self.image_hits_frame, at)
+    }
 
     /// 按**窗口坐标**查手指压在哪一叠上（取最近登记的那一条，与后画者居上同口径）。
     pub(in crate::ui::features::reader) fn stack_hit_at(
@@ -1869,7 +1881,10 @@ impl ReaderSession {
             && rev != self.book_fonts_rev
         {
             self.book_fonts_rev = rev;
-            self.font_cache.reset(cx.text_system().all_font_names());
+            self.font_cache.reset(
+                (*folio_core::text::cached_known_families(|| cx.text_system().all_font_names()))
+                    .clone(),
+            );
         }
     }
 

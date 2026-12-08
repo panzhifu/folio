@@ -10,8 +10,8 @@ use crate::error::IoResultExt as _;
 use crate::error::Result;
 use crate::infra::paths;
 use crate::infra::task::StageCtx;
-use crate::ingest::external_source::capture_external;
 use crate::ingest::external_source::ExternalSourceAccess;
+use crate::ingest::external_source::capture_external;
 use crate::net::cloud::Drive;
 use crate::net::remote::Method;
 use crate::net::remote::Request;
@@ -677,10 +677,20 @@ mod documents_tests {
         expected.update(b"fake book bytes");
         assert_eq!(
             hash.as_deref(),
-            Some(expected.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>().as_str()),
+            Some(
+                expected
+                    .finalize()
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+                    .as_str()
+            ),
             "哈希应当是同一趟算出的那份"
         );
-        assert!(source.source_link(&candidates[0]).is_some(), "有授权的条目要发 link");
+        assert!(
+            source.source_link(&candidates[0]).is_some(),
+            "有授权的条目要发 link"
+        );
         assert_eq!(
             source.source_link(&candidates[0]).unwrap().kind,
             "android-document"

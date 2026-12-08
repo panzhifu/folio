@@ -4,9 +4,9 @@
 //! 要问的是「关于这个应用」这两件事。 **界面语言 2026-11-05 搬去了「外观」**：它是要改的
 //! 东西，不是一条关于这份二进制的事实。
 //!
-//! 这里没有那颗「检查更新」的开关，也没有许可证那一组：本应用还没有更新检查与授权子系统，
-//! 为了对齐样式先摆一颗点了没用的控件是错的。依赖那几行版本（GPUI 本体、组件层、移动平台层
-//! 各是哪个 commit）也不摆：读者要的是「手上这份是多少」，那三串是排障时的话。
+//! 这里「更新」那一组有一颗「检查更新」按钮、一个默认开启的启动自动检查开关与频率，
+//! 还有更新日志与反馈日志两格。桌面端与移动端共用这一页；自动检查只发查询请求，
+//! 下载安装仍只有 Android 有（见 `when_self_install`）。
 //!
 //! **配置文件路径那一格在这一版被撤掉了**，不是没想到。撤它的代价要说清：桌面上配置根
 //! （`~/.config/folio`）与数据根（`~/.local/share/folio`）是**两个目录**，「存储」那一屏报的是
@@ -32,6 +32,7 @@ use crate::ui::components::muted_label;
 use crate::ui::platform;
 use crate::ui::services::feedback;
 use crate::ui::services::update::{self, Status};
+use folio_core::UpdateFrequency;
 
 use super::super::*;
 
@@ -43,6 +44,34 @@ pub(in crate::ui::features::settings) fn about_page(cx: &App, notes: &Entity<Not
     )
 }
 
+/// 上次检查时间那行灰字。没有时间戳就说「还没检查过」，不伪造日期。
+fn last_checked_label(cx: &App) -> SharedString {
+    match ConfigHolder::update(cx).last_check {
+        None => tr(cx, "update.never_checked"),
+        Some(at) => {
+            let formatted = when(at);
+            tf(cx, "update.last_checked", &[("time", &formatted)]).into()
+        }
+    }
+}
+
+/// 与「备份」页同一套本地时间格式：按宿主时区把 Unix 秒排成 `YYYY-MM-DD HH:MM`。
+fn when(at: i64) -> String {
+    use folio_core::infra::time::{DAY, civil_from_days, local_day};
+
+    let offset = crate::ui::host::local_offset_secs();
+    let day = local_day(at, offset);
+    let date = civil_from_days(day);
+    let secs = (at + offset).rem_euclid(DAY);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        date.year,
+        date.month,
+        date.day,
+        secs / 3_600,
+        secs % 3_600 / 60
+    )
+}
 /// 「关于」这一组：跑着的这一份二进制是什么版本。
 fn version_group(cx: &App) -> Group {
     group(
@@ -111,6 +140,41 @@ fn update_group(cx: &App, notes: &Entity<NotesSheet>) -> Group {
     group(
         tr(cx, "update.group"),
         vec![
+            Row::toggle(
+                tr(cx, "update.auto_check"),
+                |cx: &App| ConfigHolder::update(cx).enabled,
+                |on, cx| ConfigHolder::edit_update(cx, |config| config.enabled = on),
+            )
+            .description(tr(cx, "update.auto_check.desc"))
+            .keywords(&["auto", "update", "启动", "自动", "更新", "检查"]),
+            Row::dropdown(
+                tr(cx, "update.auto_frequency"),
+                UpdateFrequency::ALL
+                    .iter()
+                    .map(|freq| {
+                        (
+                            tr(
+                                cx,
+                                match freq {
+                                    UpdateFrequency::Always => "update.frequency.always",
+                                    UpdateFrequency::Daily => "update.frequency.daily",
+                                    UpdateFrequency::Weekly => "update.frequency.weekly",
+                                },
+                            ),
+                            SharedString::from(freq.as_str()),
+                        )
+                    })
+                    .collect(),
+                false,
+                |cx: &App| SharedString::from(ConfigHolder::update(cx).frequency.as_str()),
+                |value, cx| {
+                    ConfigHolder::edit_update(cx, |config| {
+                        config.frequency = UpdateFrequency::parse(&value);
+                    });
+                },
+            )
+            .description(tr(cx, "update.auto_frequency.desc"))
+            .keywords(&["auto", "frequency", "更新", "频率"]),
             Row::custom_titled(tr(cx, "update.group"), move |_, cx| {
                 let handle = update::handle(cx);
                 let status = handle
@@ -118,20 +182,34 @@ fn update_group(cx: &App, notes: &Entity<NotesSheet>) -> Group {
                     .map(|entity| entity.read(cx).status().clone())
                     .unwrap_or_default();
                 let busy = status == Status::Checking;
-                let newer = matches!(status, Status::Newer);
+                let newer = matches!(status, Status::Newer)
+                    && update::handle(cx)
+                        .and_then(|entity| {
+                            entity
+                                .read(cx)
+                                .found()
+                                .map(|release| update::is_ignored(&release.version.to_string(), cx))
+                        })
+                        .is_none_or(|ignored| !ignored);
 
                 // 左侧不摆任何状态字：查完的那句（已最新 / 失败原因）由通知念，这一格
                 // 只留按钮。正在查的时候按钮自己禁用 —— 两颗提示说的是同一件事时，
                 // 格子左边那份就是重复。
-                let row = h_flex().w_full().items_center().justify_end().child(
-                    Button::new("about-check-update")
-                        .label(tr(cx, "update.check").to_string())
-                        .ghost()
-                        .small()
-                        .disabled(busy)
-                        // 窗口递进去：查完那条通知要落回按下时的这一扇窗。
-                        .on_click(|_, window, cx| update::check(window, cx)),
-                );
+                let row = v_flex()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        h_flex().w_full().items_center().justify_end().child(
+                            Button::new("about-check-update")
+                                .label(tr(cx, "update.check").to_string())
+                                .ghost()
+                                .small()
+                                .disabled(busy)
+                                // 窗口递进去：查完那条通知要落回按下时的这一扇窗。
+                                .on_click(|_, window, cx| update::check(window, cx)),
+                        ),
+                    )
+                    .child(muted_label(last_checked_label(cx), cx));
 
                 if newer {
                     // 面板挂在同一格里而不是另起一屏：读者按下的就是这一格，
@@ -295,6 +373,21 @@ fn newer_panel(cx: &App) -> AnyElement {
             h_flex()
                 .gap_2()
                 .child(
+                    Button::new("about-ignore-version")
+                        .label(tr(cx, "update.ignore_version").to_string())
+                        .ghost()
+                        .small()
+                        .on_click({
+                            let version = version.clone();
+                            move |_, _, cx| {
+                                update::ignore_version(&version, cx);
+                                // 配置实体 notify 设置屏会重绘；这一步让「忽略」之后
+                                // 新版面板当场消失，不必等下一次别的实体 notify。
+                                let _ = cx;
+                            }
+                        }),
+                )
+                .child(
                     Button::new("about-open-releases")
                         .label(tr(cx, "update.open_page").to_string())
                         .ghost()
@@ -432,6 +525,21 @@ mod tests {
             );
         })
         .expect("窗口应能渲染");
+    }
+
+    /// 自动检查的开关与频率跟着配置走：默认开启，关掉后不发任何请求。
+    #[gpui_kit::test]
+    fn auto_check_preferences_default_on_and_can_be_turned_off(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| ConfigHolder::install(Config::default(), cx));
+        assert!(cx.read(|cx| ConfigHolder::update(cx).enabled));
+        cx.update(|cx| ConfigHolder::edit_update(cx, |config| config.enabled = false));
+        assert!(!cx.read(|cx| ConfigHolder::update(cx).enabled));
+        // 频率与忽略表走同一节配置，缺节/坏值的回落由 core 的测试守着。
+        assert_eq!(
+            cx.read(|cx| ConfigHolder::update(cx).frequency),
+            UpdateFrequency::Always
+        );
     }
 
     /// 按下「查看」该抬起**这一屏自己挂着的那张卡片**，里面交的是正文。

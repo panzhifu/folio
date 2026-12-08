@@ -1009,6 +1009,19 @@ fail_no_asset = "この端末向けダウンロード可能なパッケージが
 fail_transport = "ダウンロードが中断されました"
 fail_checksum = "**チェックサムが一致しません**：このパッケージは公開されたものではありません。削除したためインストールしません"
 fail_io = "ディスクに書き込めません（容量不足または権限不足）"
+
+# Startup auto-check: enabled by default, can be turned off in About.
+auto_check = "起動時に確認"
+"auto_check.desc" = "アプリ起動時に新しいバージョンを確認します"
+auto_frequency = "確認頻度"
+"auto_frequency.desc" = "自動確認の最小間隔。起動直後の確認も五分間隔が適用されます"
+"frequency.always" = "起動ごと"
+"frequency.daily" = "毎日"
+"frequency.weekly" = "毎週"
+last_checked = "最終確認: %{time}"
+never_checked = "未確認"
+ignore_version = "このバージョンを無視"
+ignored_hint = "%{version} を無視中"
 [feedback]
 title = "ログを送る"
 send = "ログを送信"

@@ -830,7 +830,9 @@ mod tests {
             y: BackgroundAxis::Edge(BackgroundEdge::End, None),
         };
         assert_eq!(
-            ObjectFit::Contain.placement(200.0, 100.0, 100.0, 100.0, bottom).1,
+            ObjectFit::Contain
+                .placement(200.0, 100.0, 100.0, 100.0, bottom)
+                .1,
             50.0
         );
     }

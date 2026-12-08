@@ -305,16 +305,15 @@ mod tests {
     #[test]
     fn the_reading_exit_shield_expires() {
         let mut shield = super::ReadingExitShield::default();
-        assert!(
-            shield.until.is_none(),
-            "没合书时这道闸不该存在"
-        );
+        assert!(shield.until.is_none(), "没合书时这道闸不该存在");
         shield.until = Some(std::time::Instant::now() + super::SHIELD_DURATION);
         assert!(shield.until.is_some(), "合书后短暂开闸");
         let expired = std::time::Instant::now() - super::SHIELD_DURATION * 2;
         shield.until = Some(expired);
         assert!(
-            shield.until.is_some_and(|until| std::time::Instant::now() >= until),
+            shield
+                .until
+                .is_some_and(|until| std::time::Instant::now() >= until),
             "超过窗口后这道闸要自己过期"
         );
     }

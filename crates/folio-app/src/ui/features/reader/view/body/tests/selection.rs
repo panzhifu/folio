@@ -363,7 +363,14 @@ fn the_selection_band_is_no_taller_than_the_text(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn copy_cfi_on_a_book_without_opf_keeps_the_clipboard(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
-    let (view, handle) = open(cx, &flow(), "markdown", prefs(16.0), Locator::start(), 460.0);
+    let (view, handle) = open(
+        cx,
+        &flow(),
+        "markdown",
+        prefs(16.0),
+        Locator::start(),
+        460.0,
+    );
     drag_select(cx, &view, handle);
     settle(cx, handle);
     cx.update_window(handle, |_, _, cx| {
@@ -374,5 +381,9 @@ fn copy_cfi_on_a_book_without_opf_keeps_the_clipboard(cx: &mut TestAppContext) {
     let clipboard = cx
         .update(|cx| cx.read_from_clipboard().map(|item| item.text()))
         .unwrap();
-    assert_eq!(clipboard.as_deref(), Some("原内容"), "无 OPF 不该覆盖剪贴板");
+    assert_eq!(
+        clipboard.as_deref(),
+        Some("原内容"),
+        "无 OPF 不该覆盖剪贴板"
+    );
 }

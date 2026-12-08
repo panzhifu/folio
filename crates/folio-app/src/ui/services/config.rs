@@ -544,6 +544,15 @@ impl ConfigHolder {
         Self::edit(cx, |config| f(&mut config.stealth));
     }
 
+    /// 启动时自动检查更新的偏好（开关、频率、忽略表、上次检查时间）。
+    pub fn update(cx: &App) -> folio_core::Update {
+        Self::snapshot(cx).update.clone()
+    }
+
+    pub fn edit_update(cx: &mut App, f: impl FnOnce(&mut folio_core::Update)) {
+        Self::edit(cx, |config| f(&mut config.update));
+    }
+
     /// 落盘。`path` 为 `None`（测试）时跳过；写失败只打日志，不让 UI 崩。
     ///
     /// 这里是「改了但没存住」唯一会露出来的地方：屏幕上当场就生效了，重启才发现回到旧值，

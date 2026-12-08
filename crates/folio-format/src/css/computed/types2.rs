@@ -446,7 +446,10 @@ impl FontVariantCaps {
     }
     /// 是否把原本的大写也降成小型大写（`all-*` / `unicase`）。
     pub fn lowercases_uppercase(self) -> bool {
-        matches!(self, Self::AllSmallCaps | Self::AllPetiteCaps | Self::Unicase)
+        matches!(
+            self,
+            Self::AllSmallCaps | Self::AllPetiteCaps | Self::Unicase
+        )
     }
 }
 

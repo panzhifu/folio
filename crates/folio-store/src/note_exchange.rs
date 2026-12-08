@@ -24,14 +24,11 @@ impl Store {
         let stamp = crate::sync_order::next_version(0, now())?;
         let mut applied = 0usize;
         for (ix, record) in plan.records.iter().enumerate() {
-            if record.anchor.is_none() || record.level == "duplicate" || record.level == "conflict" {
+            if record.anchor.is_none() || record.level == "duplicate" || record.level == "conflict"
+            {
                 continue;
             }
-            let uid = external_uid(
-                &plan.source_app,
-                &plan.source_book_id,
-                record,
-            );
+            let uid = external_uid(&plan.source_app, &plan.source_book_id, record);
             let anchor = record.anchor.as_ref().unwrap();
             if record.kind == "bookmark" {
                 let exists: bool = tx.query_row(
@@ -106,19 +103,39 @@ mod tests {
             ).unwrap();
         }
         let anchor = TextAnchor {
-            chapter: 0, start: 1, end: 3, exact: "abc".into(), ..TextAnchor::default()
+            chapter: 0,
+            start: 1,
+            end: 3,
+            exact: "abc".into(),
+            ..TextAnchor::default()
         };
         let plan = NoteExchangePreview::from_records(
-            "readest".into(), "book-1".into(), "batch-1".into(), 0,
+            "readest".into(),
+            "book-1".into(),
+            "batch-1".into(),
+            0,
             vec![PlannedRecord {
-                record_index: 0, kind: "highlight".into(), level: "exact".into(),
-                anchor: Some(anchor.clone()), reason: String::new(),
+                record_index: 0,
+                kind: "highlight".into(),
+                level: "exact".into(),
+                anchor: Some(anchor.clone()),
+                reason: String::new(),
             }],
         );
         let notes = vec!["笔记".to_string()];
         let styles = vec!["highlight".to_string()];
-        assert_eq!(store.apply_note_exchange_plan(1, &plan, &notes, &styles).unwrap(), 1);
-        assert_eq!(store.apply_note_exchange_plan(1, &plan, &notes, &styles).unwrap(), 0);
+        assert_eq!(
+            store
+                .apply_note_exchange_plan(1, &plan, &notes, &styles)
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store
+                .apply_note_exchange_plan(1, &plan, &notes, &styles)
+                .unwrap(),
+            0
+        );
         let rows = store.annotations(1).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].note, "笔记");

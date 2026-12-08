@@ -48,16 +48,17 @@ pub(super) fn push_pieces(
     // 旋转变体只转并格组里的字：为它们准备一份带 rotate_glyph 的 style，
     // 走现成的 RowUnit → GlyphRun → paint_glyph_rotated 通道（命中仍按 advance 几何）。
     let rotated_style = if rotated {
-        run.as_ref().map(|run| {
-            let mut r = run.clone();
-            r.rotate_glyph = Some(if vertical_lr {
-                -std::f32::consts::FRAC_PI_2
-            } else {
-                std::f32::consts::FRAC_PI_2
-            });
-            r
-        })
-        .map(|r| collector.arena.intern(r))
+        run.as_ref()
+            .map(|run| {
+                let mut r = run.clone();
+                r.rotate_glyph = Some(if vertical_lr {
+                    -std::f32::consts::FRAC_PI_2
+                } else {
+                    std::f32::consts::FRAC_PI_2
+                });
+                r
+            })
+            .map(|r| collector.arena.intern(r))
     } else {
         None
     };
@@ -98,7 +99,11 @@ pub(super) fn push_pieces(
             node,
             norm: norm_start..norm_start + len,
             orig: piece_orig,
-            style: if in_group { rotated_style.unwrap_or(style) } else { style },
+            style: if in_group {
+                rotated_style.unwrap_or(style)
+            } else {
+                style
+            },
             x_offset,
             cross_offset,
         });

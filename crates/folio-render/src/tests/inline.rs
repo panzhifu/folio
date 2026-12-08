@@ -10,11 +10,7 @@ fn line_box_vertical_align_moves_inline_images() {
     let html = "<p><img src='i.png'></p>";
     // 父盒 20px、line-height 1 → strut 20px；Mono 量出 ascent 16 / descent 4。
     // 小图 10px：top 抬 16−10=6，bottom 沉 10−20=−10，middle 抬 6（x 高按默认度量）。
-    let cases = [
-        ("top", 6.0),
-        ("bottom", -4.0),
-        ("middle", -4.0),
-    ];
+    let cases = [("top", 6.0), ("bottom", -4.0), ("middle", -4.0)];
     for (value, expected) in cases {
         let css = format!(
             "p {{ font-size: 20px; line-height: 1; text-indent: 0 }} \
@@ -157,7 +153,6 @@ fn a_text_float_shrinks_to_its_longest_word() {
     );
 }
 
-
 /// 行内原子盒整体不可断：盒内两字之间虽有 UAX #14 断点，原子仍整块挪行，绝不拆开。
 #[test]
 fn inline_atomic_box_stays_whole_across_a_narrow_line() {
@@ -185,5 +180,8 @@ fn inline_atomic_box_keeps_byte_ranges() {
         .text_runs()
         .map(|r| (r.orig.start, r.orig.end, r.width))
         .collect();
-    assert!(spans.iter().any(|&(_, _, w)| w > 20.0), "原子盒首字含内边距：{spans:?}");
+    assert!(
+        spans.iter().any(|&(_, _, w)| w > 20.0),
+        "原子盒首字含内边距：{spans:?}"
+    );
 }

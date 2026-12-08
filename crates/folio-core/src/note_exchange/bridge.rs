@@ -52,7 +52,12 @@ pub fn anchor_to_cfi(
 }
 
 /// CFI → TextAnchor。引文必须在目标位置附近逐字匹配，否则不落锚（不猜、不降章首）。
-pub fn cfi_to_anchor(chapter_xml: &str, chapter: u32, cfi_text: &str, quote: &str) -> Option<TextAnchor> {
+pub fn cfi_to_anchor(
+    chapter_xml: &str,
+    chapter: u32,
+    cfi_text: &str,
+    quote: &str,
+) -> Option<TextAnchor> {
     let parsed = cfi::parse(cfi_text)?;
     let (dom, body, map) = chapter_dom(chapter_xml)?;
     let start = cfi::cfi_to_anchor(&dom, &map, body, &parsed)?;
@@ -66,7 +71,13 @@ pub fn cfi_to_anchor(chapter_xml: &str, chapter: u32, cfi_text: &str, quote: &st
     }
     let text = map.text();
     let end = start + quote.chars().count();
-    if text.chars().skip(start).take(quote.chars().count()).collect::<String>() != quote {
+    if text
+        .chars()
+        .skip(start)
+        .take(quote.chars().count())
+        .collect::<String>()
+        != quote
+    {
         return None;
     }
     let (prefix, suffix) = map.context(start, end);
@@ -99,12 +110,17 @@ pub fn cfi_for_document(
     let opf_xml = String::from_utf8(doc.resource_bytes(&opf_path)?).ok()?;
     let (step, idref) = spine_step_for_href(&opf_xml, &opf_path, spine_href)?;
     let chapter_xml = doc.chapter_source(chapter).ok()?;
-    anchor_to_cfi(&chapter_xml, step, &idref, &folio_model::anchor::TextAnchor {
-        chapter: chapter as u32,
-        start: offset,
-        end: offset,
-        ..Default::default()
-    })
+    anchor_to_cfi(
+        &chapter_xml,
+        step,
+        &idref,
+        &folio_model::anchor::TextAnchor {
+            chapter: chapter as u32,
+            start: offset,
+            end: offset,
+            ..Default::default()
+        },
+    )
 }
 
 /// `META-INF/container.xml` 里第一个 `full-path="..."`（OPF 在容器里的位置）。
@@ -130,20 +146,28 @@ mod tests {
       </manifest>
       <spine><itemref idref="nav"/><itemref idref="chap01"/></spine>
     </package>"#;
-    const XHTML: &str = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p id='p1'>a🦀b中文</p></body></html>";
+    const XHTML: &str =
+        "<html xmlns='http://www.w3.org/1999/xhtml'><body><p id='p1'>a🦀b中文</p></body></html>";
 
     #[test]
     fn container_xml_full_path_is_read_from_either_quote_style() {
         let xml = r#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#;
-        assert_eq!(super::container_path(xml).as_deref(), Some("OEBPS/content.opf"));
+        assert_eq!(
+            super::container_path(xml).as_deref(),
+            Some("OEBPS/content.opf")
+        );
         let xml = "<container><rootfile full-path='EPUB/x.opf'/></container>";
         assert_eq!(super::container_path(xml).as_deref(), Some("EPUB/x.opf"));
     }
 
     #[test]
     fn spine_step_skips_filtered_nav_and_keeps_original_index() {
-        let (step, idref) = spine_step_for_href(OPF, "OEBPS/content.opf", "OEBPS/Text/chap01.xhtml").unwrap();
-        assert_eq!(step, 4, "原 spine 第 2 项 = 偶数步 4（nav 虽被 Folio 过滤，CFI 序号不变）");
+        let (step, idref) =
+            spine_step_for_href(OPF, "OEBPS/content.opf", "OEBPS/Text/chap01.xhtml").unwrap();
+        assert_eq!(
+            step, 4,
+            "原 spine 第 2 项 = 偶数步 4（nav 虽被 Folio 过滤，CFI 序号不变）"
+        );
         assert_eq!(idref, "chap01");
     }
 
@@ -162,7 +186,10 @@ mod tests {
         let back = cfi_to_anchor(XHTML, 0, &cfi, "🦀b").unwrap();
         assert_eq!((back.chapter, back.start, back.end), (0, 1, 3));
         assert_eq!(back.exact, "🦀b");
-        assert!(cfi_to_anchor(XHTML, 0, &cfi, "别的引文").is_none(), "引文不符不落锚");
+        assert!(
+            cfi_to_anchor(XHTML, 0, &cfi, "别的引文").is_none(),
+            "引文不符不落锚"
+        );
     }
 
     #[test]
@@ -187,7 +214,10 @@ mod tests {
             match_level: None,
         };
         let mut package = folio_model::note_exchange::ExchangePackage::new(
-            folio_model::note_exchange::SourceInfo { app: "readest".into(), app_version: None },
+            folio_model::note_exchange::SourceInfo {
+                app: "readest".into(),
+                app_version: None,
+            },
             folio_model::note_exchange::BookIdentity {
                 source_id: "book-1".into(),
                 title: None,
@@ -199,11 +229,8 @@ mod tests {
         package.records = vec![record("🦀b"), record("不存在的引文")];
         let mut chapters = std::collections::HashMap::new();
         chapters.insert(4, 0);
-        let (preview, notes, styles) = super::preview_for_data(
-            &package,
-            &chapters,
-            &[Some(XHTML.into())],
-        );
+        let (preview, notes, styles) =
+            super::preview_for_data(&package, &chapters, &[Some(XHTML.into())]);
         assert_eq!((preview.exact, preview.unresolved), (1, 1));
         assert_eq!(preview.records[0].level, "exact");
         assert_eq!(preview.records[1].level, "unresolved");
@@ -225,33 +252,37 @@ pub fn preview_for_document(
     package: &exchange::ExchangePackage,
 ) -> (exchange::NoteExchangePreview, Vec<String>, Vec<String>) {
     let flow = doc.flow();
-    let (spine_to_chapter, chapter_xmls) = flow.map(|flow| {
-        let mut spine_to_chapter = std::collections::HashMap::new();
-        let mut chapter_xmls = Vec::with_capacity(flow.chapters.len());
-        if let Some(raw) = doc.resource_bytes("META-INF/container.xml") {
-            if let Ok(container) = String::from_utf8(raw) {
-                if let Some(opf_path) = container_path(&container) {
-                    if let Some(raw) = doc.resource_bytes(&opf_path) {
-                        if let Ok(opf_xml) = String::from_utf8(raw) {
-                            let entries = folio_format::epub::cfi_spine_from_opf(
-                                &opf_xml,
-                                &folio_format::dir_of(&opf_path),
-                            );
-                            for (chapter, chapter_) in flow.chapters.iter().enumerate() {
-                                if let Some(entry) = entries.iter().find(|e| e.href == chapter_.spine_href) {
-                                    spine_to_chapter.insert(entry.step, chapter);
+    let (spine_to_chapter, chapter_xmls) = flow
+        .map(|flow| {
+            let mut spine_to_chapter = std::collections::HashMap::new();
+            let mut chapter_xmls = Vec::with_capacity(flow.chapters.len());
+            if let Some(raw) = doc.resource_bytes("META-INF/container.xml") {
+                if let Ok(container) = String::from_utf8(raw) {
+                    if let Some(opf_path) = container_path(&container) {
+                        if let Some(raw) = doc.resource_bytes(&opf_path) {
+                            if let Ok(opf_xml) = String::from_utf8(raw) {
+                                let entries = folio_format::epub::cfi_spine_from_opf(
+                                    &opf_xml,
+                                    &folio_format::dir_of(&opf_path),
+                                );
+                                for (chapter, chapter_) in flow.chapters.iter().enumerate() {
+                                    if let Some(entry) =
+                                        entries.iter().find(|e| e.href == chapter_.spine_href)
+                                    {
+                                        spine_to_chapter.insert(entry.step, chapter);
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-        for chapter in 0..flow.chapters.len() {
-            chapter_xmls.push(doc.chapter_source(chapter).ok());
-        }
-        (spine_to_chapter, chapter_xmls)
-    }).unwrap_or_default();
+            for chapter in 0..flow.chapters.len() {
+                chapter_xmls.push(doc.chapter_source(chapter).ok());
+            }
+            (spine_to_chapter, chapter_xmls)
+        })
+        .unwrap_or_default();
     preview_for_data(package, &spine_to_chapter, &chapter_xmls)
 }
 

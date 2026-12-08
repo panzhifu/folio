@@ -33,7 +33,9 @@ pub(super) fn finish(collector: &mut Collector<'_>, node: NodeId, start: usize, 
         return;
     };
     let [_, br, _, bl] = style.border_drawn();
-    let chrome = bl + br + style.padding_left.resolve(basis).max(0.0)
+    let chrome = bl
+        + br
+        + style.padding_left.resolve(basis).max(0.0)
         + style.padding_right.resolve(basis).max(0.0);
     if chrome <= 0.0 {
         return;

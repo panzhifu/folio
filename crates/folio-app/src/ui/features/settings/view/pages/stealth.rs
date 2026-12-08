@@ -76,7 +76,7 @@ pub(in crate::ui::features::settings) fn stealth_page(cx: &App) -> Page {
                         SharedString::from(ConfigHolder::stealth(cx).hide_key.clone()),
                     )
                     .description(tr(cx, "field.stealth_hide_key.desc"))
-                        .keywords(&["boss", "key", "快捷键", "老板键", "隐藏"]),
+                    .keywords(&["boss", "key", "快捷键", "老板键", "隐藏"]),
                 ],
             ),
         ],

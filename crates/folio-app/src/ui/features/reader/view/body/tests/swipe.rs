@@ -1,6 +1,8 @@
 //! 跟手翻页手势：认领、跟手、弹回、惯性与轴拒绝。浮层那一档的门在 `overlay` 子模块。
 mod overlay;
-use super::harness::{backdrop_chapter, flow, open, prefs, raw_touch, raw_touch_at, settle, turn_frame, wheel_lines};
+use super::harness::{
+    backdrop_chapter, flow, open, prefs, raw_touch, raw_touch_at, settle, turn_frame, wheel_lines,
+};
 use crate::ui::features::reader::model::chrome::PageMode;
 use crate::ui::features::reader::model::swipe::{FLING_SPEED, SNAP_FRACTION, fling_floor};
 use crate::ui::features::reader::motion::turn_animation::Axis;

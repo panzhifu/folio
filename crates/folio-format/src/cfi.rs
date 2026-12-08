@@ -101,7 +101,11 @@ pub fn anchor_to_cfi(
     let mut current = node;
     while current != body {
         let parent = dom.get(current).parent?;
-        let index = dom.get(parent).children.iter().position(|id| *id == current)?;
+        let index = dom
+            .get(parent)
+            .children
+            .iter()
+            .position(|id| *id == current)?;
         let node = dom.get(current);
         let assertion = node
             .attrs
@@ -154,7 +158,12 @@ pub fn cfi_to_anchor(
         let child_index = step.index.checked_div(2)?.checked_sub(1)? as usize;
         let child = *dom.get(current).children.get(child_index)?;
         if let Some(id) = &step.assertion {
-            let actual = dom.get(child).attrs.iter().find(|(k, _)| k == "id").map(|(_, v)| v);
+            let actual = dom
+                .get(child)
+                .attrs
+                .iter()
+                .find(|(k, _)| k == "id")
+                .map(|(_, v)| v);
             if actual != Some(id) {
                 return None;
             }
@@ -217,7 +226,12 @@ mod tests {
         use crate::text_map::TextMap;
         let dom = Dom::parse("<html><body><p id=\"p1\">a🦀b中文</p></body></html>".as_bytes());
         let body = (0..dom.nodes.len())
-            .find(|id| dom.get(*id as u32).tag.as_ref().is_some_and(|t| t.local.as_str() == "body"))
+            .find(|id| {
+                dom.get(*id as u32)
+                    .tag
+                    .as_ref()
+                    .is_some_and(|t| t.local.as_str() == "body")
+            })
             .unwrap() as crate::dom::NodeId;
         let map = TextMap::build(&dom, body);
         // offset 3 = 第 3 个可见字符（🦀 算 1 个标量，UTF-16 里算 2）

@@ -57,66 +57,70 @@ impl NotesView {
             prompt: None,
         });
         let view = cx.entity().clone();
-        window.spawn(cx, async move |async_cx| {
-            let path = match receiver.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            let Some(path) = path else { return };
-            let read = async_cx
-                .background_spawn(async move { std::fs::read(&path) })
-                .await;
-            let bytes = match read {
-                Ok(bytes) => bytes,
-                Err(err) => {
-                    tracing::warn!(?err, "笔记: 读交换文件失败");
-                    return;
-                }
-            };
-            let opened = store.acquire_revision(book_id).ok();
-            let draft = async_cx
-                .background_spawn(async move {
-                    let package = folio_core::note_exchange::readest::parse(&bytes).ok()?;
-                    let leased = opened?;
-                    let document = folio_core::ingest::updates::open_revision_document(
-                        leased.snapshot,
-                        None,
-                    )
-                    .ok()?;
-                    let (preview, notes, styles) =
-                        folio_core::note_exchange::bridge::preview_for_document(&*document, &package);
-                    Some(Arc::new(ImportDraft { preview, notes, styles }))
-                })
-                .await;
-            let Some(draft) = draft else {
-                tracing::warn!(book_id, "笔记: 交换包无法对这本书定位");
-                let _ = async_cx.update(|window, cx| {
-                    window.push_notification(
-                        gpui_kit::component::notification::Notification::warning(tr(
+        window
+            .spawn(cx, async move |async_cx| {
+                let path = match receiver.await {
+                    Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                    _ => None,
+                };
+                let Some(path) = path else { return };
+                let read = async_cx
+                    .background_spawn(async move { std::fs::read(&path) })
+                    .await;
+                let bytes = match read {
+                    Ok(bytes) => bytes,
+                    Err(err) => {
+                        tracing::warn!(?err, "笔记: 读交换文件失败");
+                        return;
+                    }
+                };
+                let opened = store.acquire_revision(book_id).ok();
+                let draft = async_cx
+                    .background_spawn(async move {
+                        let package = folio_core::note_exchange::readest::parse(&bytes).ok()?;
+                        let leased = opened?;
+                        let document = folio_core::ingest::updates::open_revision_document(
+                            leased.snapshot,
+                            None,
+                        )
+                        .ok()?;
+                        let (preview, notes, styles) =
+                            folio_core::note_exchange::bridge::preview_for_document(
+                                &*document, &package,
+                            );
+                        Some(Arc::new(ImportDraft {
+                            preview,
+                            notes,
+                            styles,
+                        }))
+                    })
+                    .await;
+                let Some(draft) = draft else {
+                    tracing::warn!(book_id, "笔记: 交换包无法对这本书定位");
+                    let _ = async_cx.update(|window, cx| {
+                        window.push_notification(
+                            gpui_kit::component::notification::Notification::warning(tr(
+                                cx,
+                                "notes.import_failed",
+                            )),
                             cx,
-                            "notes.import_failed",
-                        )),
-                        cx,
-                    );
+                        );
+                    });
+                    return;
+                };
+                let _ = async_cx.update(|window, cx| {
+                    show_import_dialog(view.clone(), book_id, draft, window, cx);
                 });
-                return;
-            };
-            let _ = async_cx.update(|window, cx| {
-                show_import_dialog(view.clone(), book_id, draft, window, cx);
-            });
-        })
-        .detach();
+            })
+            .detach();
     }
 
     /// 真正落库：一次事务应用可定位的记录，未定位的留在包里不伪造位置。
     fn apply_import(&mut self, book_id: i64, draft: &ImportDraft, cx: &mut Context<Self>) {
-        let Some(store) = app_store::handle(cx) else { return };
-        match store.apply_note_exchange_plan(
-            book_id,
-            &draft.preview,
-            &draft.notes,
-            &draft.styles,
-        ) {
+        let Some(store) = app_store::handle(cx) else {
+            return;
+        };
+        match store.apply_note_exchange_plan(book_id, &draft.preview, &draft.notes, &draft.styles) {
             Ok(n) => {
                 tracing::info!(book_id, n, "笔记: 导入交换包");
                 self.refresh(cx);
@@ -164,9 +168,8 @@ fn show_import_dialog(
                     .cancel_text(on_ok_cancel)
                     .on_ok(move |_, _, cx| {
                         let on_ok_draft = on_ok_draft.clone();
-                        let _ = on_ok_view.update(cx, |this, cx| {
-                            this.apply_import(book_id, &on_ok_draft, cx)
-                        });
+                        let _ = on_ok_view
+                            .update(cx, |this, cx| this.apply_import(book_id, &on_ok_draft, cx));
                         true
                     }),
             )

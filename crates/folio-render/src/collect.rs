@@ -859,30 +859,45 @@ impl<'a> Ctx<'a> {
         lines_start: usize,
     ) {
         let image = style.list_style_image.clone();
-        let text = if image.is_none() { marker_text(style.list_style_type, index) } else { None };
+        let text = if image.is_none() {
+            marker_text(style.list_style_type, index)
+        } else {
+            None
+        };
         if image.is_none() && text.is_none() {
             return;
         }
         let run_style = RunStyle::new(style);
-        let (marker_width, ascent, descent) = super::marker::marker_metrics(text.as_deref(), image.is_some(), &run_style, self.measure);
+        let (marker_width, ascent, descent) = super::marker::marker_metrics(
+            text.as_deref(),
+            image.is_some(),
+            &run_style,
+            self.measure,
+        );
         let gap = run_style.font_size * MARKER_GAP_EM;
         let Some(line) = self.lines.get_mut(lines_start) else {
             return; // 空列表项（`<li></li>`）没有第一行可挂
         };
         let offset = super::marker::marker_offset(
-            style.list_style_position_inside, style.direction == Direction::Rtl,
-            line.width, marker_width, gap,
+            style.list_style_position_inside,
+            style.direction == Direction::Rtl,
+            line.width,
+            marker_width,
+            gap,
         );
-        line.fragments.insert(0, LineFragment::Marker(MarkerRun {
-            node,
-            text: text.unwrap_or_default(),
-            style: run_style,
-            width: marker_width,
-            ascent,
-            descent,
-            image,
-            offset,
-        }));
+        line.fragments.insert(
+            0,
+            LineFragment::Marker(MarkerRun {
+                node,
+                text: text.unwrap_or_default(),
+                style: run_style,
+                width: marker_width,
+                ascent,
+                descent,
+                image,
+                offset,
+            }),
+        );
     }
 
     /// 轻量模式：只算块高，不断行。

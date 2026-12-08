@@ -130,7 +130,14 @@ pub(super) fn paint_shadows(window: &mut Window, origin: Point<Pixels>, run: &Gl
                 let mode = rendering_mode(run.font_smoothing);
                 let _ = match (rot, run.font.width_value()) {
                     (Some(angle), Some(w)) => window.paint_glyph_rotated_with_width(
-                        at, shaped_run.font_id, glyph.id, font_size, shade, mode, angle, w,
+                        at,
+                        shaped_run.font_id,
+                        glyph.id,
+                        font_size,
+                        shade,
+                        mode,
+                        angle,
+                        w,
                     ),
                     (Some(angle), None) => window.paint_glyph_rotated(
                         at,
@@ -142,7 +149,13 @@ pub(super) fn paint_shadows(window: &mut Window, origin: Point<Pixels>, run: &Gl
                         angle,
                     ),
                     (None, Some(w)) => window.paint_glyph_with_width(
-                        at, shaped_run.font_id, glyph.id, font_size, shade, mode, w,
+                        at,
+                        shaped_run.font_id,
+                        glyph.id,
+                        font_size,
+                        shade,
+                        mode,
+                        w,
                     ),
                     (None, None) => window.paint_glyph_with_mode(
                         at,

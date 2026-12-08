@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, HashMap};
 use folio_model::TextAnchor;
 use folio_model::revision::RevisionFence;
 use folio_model::sync::{
-    AnnotationRecord, BookSnapshot, BookmarkRecord, LogicalBookHint,
-    LocalSnapshot, ResourceBundleHint, RevisionHint, Snapshot, Tombstone,
+    AnnotationRecord, BookSnapshot, BookmarkRecord, LocalSnapshot, LogicalBookHint,
+    ResourceBundleHint, RevisionHint, Snapshot, Tombstone,
 };
 use rusqlite::{Connection, params};
 
@@ -28,9 +28,13 @@ impl Store {
         let mut books = BTreeMap::<String, BookSnapshot>::new();
         let mut skipped_books = 0;
         let mut after = 0;
-        while let Some(next) =
-            self.collect_sync_page(after, SYNC_PAGE, &mut owners, &mut books, &mut skipped_books)?
-        {
+        while let Some(next) = self.collect_sync_page(
+            after,
+            SYNC_PAGE,
+            &mut owners,
+            &mut books,
+            &mut skipped_books,
+        )? {
             after = next;
             // 页间把锁**真放掉一拍**：紧接着的页调用立刻重取这把非公平 Mutex，热线程
             // 几乎每轮都赢过已经阻塞的读者——只让一步（yield）读者仍等到整趟量级
@@ -90,8 +94,13 @@ impl Store {
         let mut logical: BTreeMap<String, LogicalBookHint> = BTreeMap::new();
         for row in rows {
             let (uuid, hint) = row?;
-            logical.entry(uuid).or_insert(LogicalBookHint { revisions: Vec::new() })
-                .revisions.push(hint);
+            logical
+                .entry(uuid)
+                .or_insert(LogicalBookHint {
+                    revisions: Vec::new(),
+                })
+                .revisions
+                .push(hint);
         }
         // 资源 bundle 只记描述（文件本体不同步，v1 跳过 resource_hash 的行为不变）。
         let mut bundles: BTreeMap<String, ResourceBundleHint> = BTreeMap::new();
@@ -148,14 +157,7 @@ impl Store {
             .then(|| page.last().map(|(id, _, _)| *id))
             .flatten();
         for (book_id, current_hash, current_fence) in page {
-            if collect_book_in(
-                &conn,
-                book_id,
-                &current_hash,
-                current_fence,
-                owners,
-                books,
-            )? {
+            if collect_book_in(&conn, book_id, &current_hash, current_fence, owners, books)? {
                 *skipped_books += 1;
             }
         }

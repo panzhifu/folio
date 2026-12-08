@@ -293,7 +293,11 @@ pub(super) fn annotation_fills(
             // 「图标已被折走、字还在」那一帧画出来。
             let center = icon.center();
             if cut.is_none_or(|cut| cut.keeps(f32::from(center.x), f32::from(center.y))) {
-                element.note(Mark::Note(icon, solid, Some((chapter, span.start..span.end, span.id))));
+                element.note(Mark::Note(
+                    icon,
+                    solid,
+                    Some((chapter, span.start..span.end, span.id)),
+                ));
             }
         }
     }

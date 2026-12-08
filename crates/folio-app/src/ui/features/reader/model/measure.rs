@@ -74,6 +74,8 @@ const CJK_CLASS: &[(&[&str], &[&str])] = &[
             "simsun",
             "nsimsum",
             "songti",
+            "shusong",
+            "fangzheng",
             "ming",
             "mincho",
             "serif cjk",
@@ -155,7 +157,10 @@ pub fn gpui_font(
     // 由补缺链兜住。
     // 一个声明名可能对多份内部家族（一份字体文件带好几个名字），带拉丁的那张优先当
     // primary（它自己接得住数字与英文），没有才轮到第一张；其余仍挂在补缺链上。
-    let requested = key.candidates().iter().find_map(|name| faces.families_for(name));
+    let requested = key
+        .candidates()
+        .iter()
+        .find_map(|name| faces.families_for(name));
     let shipped = requested.and_then(|names| {
         let primary = names
             .iter()
@@ -494,7 +499,7 @@ impl GpuiMeasure {
         mono: impl Into<SharedString>,
         faces: Arc<BookFonts>,
     ) -> Self {
-        let known = Arc::new(texts.all_font_names());
+        let known = folio_core::text::cached_known_families(|| texts.all_font_names());
         Self {
             texts,
             body: body.into(),
@@ -850,22 +855,20 @@ mod tests {
         list.iter().map(|n| n.to_string()).collect()
     }
 
-    /// 作者点名了「宋体」而机器上没这个名字 → 落**同一类**的那一份（衬线中文），
-    /// 而不是直接换读者偏好。这一格治的是「作者要衬线、读者给楷体」那类静默错配。
+    /// 作者点名了宋体一类而机器上没这个名字 → 落**同一类**的那一份（衬线中文），
+    /// 而不是直接换读者偏好；治的是「作者要衬线、读者给楷体」那类静默错配。
     #[test]
     fn a_named_cjk_family_falls_to_the_same_class_on_the_device() {
-        let font = gpui_font(
-            &key("宋体"),
-            &body(),
-            &mono(),
-            &BookFonts::empty(),
-            &known_in(&["Noto Serif CJK SC", "Noto Sans CJK SC", "LXGW WenKai"]),
-        );
-        assert_eq!(
-            font.family.as_ref(),
-            "Noto Serif CJK SC",
-            "衬线那一族里在册的第一个"
-        );
+        let known = known_in(&["Noto Serif CJK SC", "Noto Sans CJK SC", "LXGW WenKai"]);
+        // 方正书宋的英文写法（FZShuSong）与中文写法都得认出来。
+        for name in ["宋体", "FZShuSong-Z01_Unicode_Medium", "方正书宋"] {
+            let font = gpui_font(&key(name), &body(), &mono(), &BookFonts::empty(), &known);
+            assert_eq!(
+                font.family.as_ref(),
+                "Noto Serif CJK SC",
+                "{name} 落衬线在册的第一个"
+            );
+        }
     }
 
     /// 楷体那一族：随包的 LXGW WenKai 就是楷，所以作者写「楷体」时该选到它 ——

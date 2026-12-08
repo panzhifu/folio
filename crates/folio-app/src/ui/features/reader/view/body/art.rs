@@ -9,6 +9,7 @@ use folio_core::content::format::css::computed::BackgroundSize;
 use folio_core::layout::DecorSeed;
 
 /// 这一帧当前章要画成整页画时的那张画（见 [`current_page_art`]）。
+#[derive(Clone)]
 pub(super) struct PageArt {
     /// 属于哪一章：绘制时只对**这一章**跳过版心里的那张图。
     pub(super) chapter: usize,
@@ -147,7 +148,17 @@ pub(super) fn scroll_art_pictures(
     height: f32,
     images: &crate::ui::foundation::images::ChapterImages,
 ) -> Vec<folio_core::layout::DecorPicture> {
-    let mut pictures = art.pictures.clone();
+    scroll_pictures(&art.pictures, width, height, images)
+}
+
+/// 同上，但直接吃一组图片层 —— 旧章底图淡出时手上只有 `pictures`、没有 `PageArt`。
+pub(super) fn scroll_pictures(
+    pictures: &[folio_core::layout::DecorPicture],
+    width: f32,
+    height: f32,
+    images: &crate::ui::foundation::images::ChapterImages,
+) -> Vec<folio_core::layout::DecorPicture> {
+    let mut pictures = pictures.to_vec();
     for picture in &mut pictures {
         if crate::ui::features::reader::view::scene::picture_fills_width(
             picture, width, height, images,
@@ -196,6 +207,17 @@ pub(super) fn scroll_backdrop_rect(
     } else {
         (chapter_top, height)
     }
+}
+
+/// 固定底图换章接续的两层位移：`(旧图 top, 新图 top, 是否滑完)`。
+///
+/// `boundary` 是新章在全局坐标的起点，`painted_y` 是这一帧画在哪个全局 y，
+/// `d = painted_y - boundary` 就是手指越过章界多远。往下滚时旧图 `top=-d`
+/// 滑出、新图 `top=h-d` 从下方接上，两张整窗图正好盖满视口；往上滚 `d`
+/// 为负，两层一起反向接续。`|d| >= h` 时旧图已完全离开，接续结束。
+pub(super) fn slide_offsets(boundary: f32, painted_y: f32, viewport_h: f32) -> (f32, f32, bool) {
+    let d = painted_y - boundary;
+    (-d, viewport_h - d, d.abs() >= viewport_h)
 }
 
 #[cfg(test)]

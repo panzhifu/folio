@@ -1009,7 +1009,9 @@ impl Document {
                     x += placed.advance;
                 }
                 LineFragment::Marker(marker) => {
-                    if marker.image.is_some() { out.push(RowFragment::Image(row_unit::marker_image(marker, x))); } else if !marker.text.is_empty() {
+                    if marker.image.is_some() {
+                        out.push(RowFragment::Image(row_unit::marker_image(marker, x)));
+                    } else if !marker.text.is_empty() {
                         out.push(RowFragment::Text(RowUnit {
                             slot,
                             text: SharedString::new(marker.text.clone()),

@@ -355,6 +355,9 @@ impl AppShell {
                 shell.update(cx, |this, cx| this.on_app_lifecycle(phase, cx));
             }
         });
+        // 启动时自动检查一次更新：配置与窗口都就绪，且拿到真实窗口句柄（Android 上
+        // active_window() 不可靠）。开关、频率、忽略表与去重都在 update 服务里。
+        crate::ui::services::update::start_auto(window.window_handle(), cx);
         let weak_shell = cx.weak_entity();
         let _memory_watch = cx.on_memory_warning(move |cx| {
             if let Some(shell) = weak_shell.upgrade() {

@@ -810,8 +810,11 @@ fn refine(host: &RawMeta, metas: &[RawMeta], key: &str) -> String {
 /// 过滤前的 spine 序号要保留：Folio 会跳过 nav/资源项，但 CFI 的原出版物序号不变。
 pub fn cfi_spine_from_opf(xml: &str, opf_dir: &str) -> Vec<crate::cfi::CfiSpineEntry> {
     let opf = parse_opf(xml);
-    let by_id: std::collections::HashMap<&str, &Item> =
-        opf.items.iter().map(|item| (item.id.as_str(), item)).collect();
+    let by_id: std::collections::HashMap<&str, &Item> = opf
+        .items
+        .iter()
+        .map(|item| (item.id.as_str(), item))
+        .collect();
     opf.spine
         .iter()
         .enumerate()

@@ -211,9 +211,7 @@ pub(crate) fn intent_documents(uris: &[String]) -> Vec<folio_core::ingest::impor
 
 /// 非 Android 没有 intent 文档队列；这个口子只为编译齐。
 #[cfg(not(target_os = "android"))]
-pub(crate) fn intent_documents(
-    _uris: &[String],
-) -> Vec<folio_core::ingest::import::DocumentRef> {
+pub(crate) fn intent_documents(_uris: &[String]) -> Vec<folio_core::ingest::import::DocumentRef> {
     Vec::new()
 }
 

@@ -1263,7 +1263,15 @@ impl ReaderSession {
                     |r, window, cx| r.share_selection(window, cx),
                 )
             }))
-            .child(action_cell("selection-copy-cfi", IconName::Link2, tr(cx, "reader.sel_copy_cfi"), foreground, hover, reader.clone(), |r, _, cx| r.copy_cfi(cx)))
+            .child(action_cell(
+                "selection-copy-cfi",
+                IconName::Link2,
+                tr(cx, "reader.sel_copy_cfi"),
+                foreground,
+                hover,
+                reader.clone(),
+                |r, _, cx| r.copy_cfi(cx),
+            ))
             .child(action_cell(
                 "selection-cancel",
                 IconName::X,

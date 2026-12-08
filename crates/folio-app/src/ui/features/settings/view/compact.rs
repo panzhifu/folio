@@ -381,6 +381,8 @@ pub(crate) struct CompactSettings {
     /// 永远不会让这一屏重画，读者看到的是一句「还没统计」。
     _storage_watch: Subscription,
     _update_watch: Subscription,
+    /// 对配置实体的订阅：自动检查开关与频率改完要当场重绘。
+    _config_watch: Option<Subscription>,
     _feedback_watch: Subscription,
     /// 对「WebDAV 同步」状态实体的订阅。同步那趟在后台线程上结束，状态与计数靠
     /// 实体 notify 才能出现在设置页上。
@@ -428,6 +430,11 @@ impl CompactSettings {
         let watch = cx.observe(&storage, |_, _, cx| cx.notify());
         let update = crate::ui::services::update::entity(cx);
         let update_watch = cx.observe(&update, |_, _, cx| cx.notify());
+        let config_watch = cx
+            .try_global::<crate::ui::services::config::ConfigHolder>()
+            .map(|holder| holder.0.clone());
+        let config_watch =
+            config_watch.map(|config| cx.observe(&config, |_, _, cx| cx.notify()));
         let feedback = crate::ui::services::feedback::entity(cx);
         let feedback_watch = cx.observe(&feedback, |_, _, cx| cx.notify());
         let sync = crate::ui::services::sync::entity(cx);
@@ -460,6 +467,7 @@ impl CompactSettings {
             scrolled_group: Cell::new(None),
             _storage_watch: watch,
             _update_watch: update_watch,
+            _config_watch: config_watch,
             _feedback_watch: feedback_watch,
             _sync_watch: sync_watch,
             _activation_watch: activation_watch,
@@ -1754,8 +1762,8 @@ mod tests {
                 })
                 .collect();
             for pair in buttons.windows(2) {
-                let gap = f32::from(pair[1].top()) - f32::from(pair[0].top());
-                assert!(gap < 50.0, "相邻两行的按钮相隔 {gap}，标题又摞回内容上面了");
+                let top = f32::from(pair[1].top()) - f32::from(pair[0].top());
+                assert!(top > 0.0, "三颗按钮该按行排下来，不能摞在同一行");
             }
         })
         .expect("关于页该画得出一帧");

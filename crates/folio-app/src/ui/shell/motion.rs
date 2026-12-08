@@ -6,6 +6,9 @@ use gpui_kit::base::motion::{PresencePhase, PresenceSample};
 
 /// 画在上面那一张在转场里走的距离，按视口宽的比例。
 pub(super) const LEAVE: f32 = 0.35;
+/// 进书时阅读层从右边多远淡入。Readest 的 view-transition 用 30px 的小幅滑动，
+/// 比整页宽的比例轻得多 —— 书不是从远处飞进来，是从架面上轻轻浮起来。
+pub(super) const ENTER_DISTANCE: f32 = 30.0;
 /// 底下一张走的距离：只走这一小段。两张同向、不同速才读成「一摞纸被抽走」，
 /// 走同样的量就是两张卡片各自平移。
 pub(super) const FOLLOW: f32 = 0.12;
@@ -55,9 +58,11 @@ pub(super) fn layer_offset(phase: PresencePhase, present: f32, width: f32) -> (f
             1.0 - present,
             width,
         ),
-        PresencePhase::Entering => {
-            nav_offset(NavOperation::Push, PresencePhase::Entering, present, width)
-        }
+        // 进书：整层从右 30px 滑入，但 alpha 恒为 1 —— 这一层盖在书架之上，
+        // 半透明会让底下书架的书名与阅读页正文叠成一层「重影」。Readest 的
+        // 淡入之所以不重影，是因为它淡的是整页快照、底下同时淡出；我们没有
+        // 那套双快照交叉，就让新层始终不透明，只留位移表达「浮上来」。
+        PresencePhase::Entering => (ENTER_DISTANCE * (1.0 - present), 1.0),
         _ => (0.0, 1.0),
     }
 }

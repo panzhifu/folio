@@ -201,7 +201,8 @@ impl Layout {
                 {
                     return None;
                 }
-                self.own_clip_rect(i, styles).map(|rect| ScrollPort { block: i, rect })
+                self.own_clip_rect(i, styles)
+                    .map(|rect| ScrollPort { block: i, rect })
             })
             .collect();
     }

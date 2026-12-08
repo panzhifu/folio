@@ -218,7 +218,11 @@ pub(super) fn parse_baseline_shift(
 
 /// `text-decoration` / `text-decoration-line` → `(下划线, 删除线, 上划线, 厚度)`。
 /// 线型与颜色由调用方另读；`blink` 整条不接 —— 静态阅读器没有闪烁的时序契约。
-pub(super) fn parse_decoration(value: &str, font_size: f32, root_px: f32) -> Option<(bool, bool, bool, Option<f32>)> {
+pub(super) fn parse_decoration(
+    value: &str,
+    font_size: f32,
+    root_px: f32,
+) -> Option<(bool, bool, bool, Option<f32>)> {
     let (mut underline, mut through, mut overline) = (false, false, false);
     let mut thickness = None;
     for token in value.split_whitespace() {
@@ -324,7 +328,9 @@ pub(super) fn parse_length(
         let n: f32 = percent.trim().parse().ok()?;
         return Some(Some(Length::Percent(n / 100.0)));
     }
-    if let Some(l) = length::ch(&v, font_size) { return Some(Some(l)); }
+    if let Some(l) = length::ch(&v, font_size) {
+        return Some(Some(l));
+    }
     length_px(&v, font_size, root_font_size).map(|px| Some(Length::Px(px)))
 }
 
@@ -372,7 +378,9 @@ pub(super) fn edge_length(
         let n: f32 = percent.trim().parse().ok()?;
         return Some(Length::Percent(n / 100.0));
     }
-    if let Some(l) = length::ch(&v, font_size) { return Some(l); }
+    if let Some(l) = length::ch(&v, font_size) {
+        return Some(l);
+    }
     length_px(&v, font_size, root_font_size).map(Length::Px)
 }
 

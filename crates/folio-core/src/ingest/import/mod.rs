@@ -96,7 +96,9 @@ pub enum Origin {
     /// 平台文档提供方的一个条目（Android SAF 的 `content://`）。`locator` 交给平台的
     /// [`crate::ingest::external_source::ExternalSourceAccess`] 解读；本体没有可重放
     /// 的本地路径，捕获直接流式进暂存区，不经 cache 预拷贝。
-    External { locator: String },
+    External {
+        locator: String,
+    },
 }
 
 /// 一个候选 = 一本书的出处，加上「它叫什么」。

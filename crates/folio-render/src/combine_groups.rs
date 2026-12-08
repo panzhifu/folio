@@ -9,9 +9,7 @@ pub(crate) fn group_size(combine: TextCombine) -> Option<usize> {
     match combine {
         TextCombine::None => None,
         TextCombine::All | TextCombine::AllRotated => Some(2),
-        TextCombine::Digits(n) | TextCombine::DigitsRotated(n) => {
-            Some(usize::from(n).clamp(2, 4))
-        }
+        TextCombine::Digits(n) | TextCombine::DigitsRotated(n) => Some(usize::from(n).clamp(2, 4)),
     }
 }
 

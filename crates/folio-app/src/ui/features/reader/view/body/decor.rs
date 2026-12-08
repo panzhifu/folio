@@ -622,32 +622,35 @@ mod tests {
     /// 阴影层原样进 gpui：顺序、偏移、模糊、扩张、`inset` 都对；非有限数挡掉，负模糊归 0。
     #[test]
     fn box_shadows_keep_order_and_inset() {
-        let out = box_shadows(&[
-            BlockShadow {
-                dx: 1.0,
-                dy: 2.0,
-                blur: 3.0,
-                spread: 4.0,
-                inset: false,
-                color: hsla(0.0, 0.0, 0.0, 0.5),
-            },
-            BlockShadow {
-                dx: 0.0,
-                dy: 0.0,
-                blur: -1.0,
-                spread: -2.0,
-                inset: true,
-                color: hsla(0.0, 0.0, 0.0, 0.2),
-            },
-            BlockShadow {
-                dx: f32::NAN,
-                dy: 0.0,
-                blur: 0.0,
-                spread: 0.0,
-                inset: false,
-                color: hsla(0.0, 0.0, 0.0, 0.1),
-            },
-        ], 1.0);
+        let out = box_shadows(
+            &[
+                BlockShadow {
+                    dx: 1.0,
+                    dy: 2.0,
+                    blur: 3.0,
+                    spread: 4.0,
+                    inset: false,
+                    color: hsla(0.0, 0.0, 0.0, 0.5),
+                },
+                BlockShadow {
+                    dx: 0.0,
+                    dy: 0.0,
+                    blur: -1.0,
+                    spread: -2.0,
+                    inset: true,
+                    color: hsla(0.0, 0.0, 0.0, 0.2),
+                },
+                BlockShadow {
+                    dx: f32::NAN,
+                    dy: 0.0,
+                    blur: 0.0,
+                    spread: 0.0,
+                    inset: false,
+                    color: hsla(0.0, 0.0, 0.0, 0.1),
+                },
+            ],
+            1.0,
+        );
         assert_eq!(out.len(), 2, "非有限偏移那一层不画");
         assert_eq!((out[0].offset.x, out[0].offset.y), (px(1.0), px(2.0)));
         assert_eq!(out[0].blur_radius, px(3.0));

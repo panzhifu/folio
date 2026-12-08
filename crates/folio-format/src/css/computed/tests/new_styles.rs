@@ -108,7 +108,11 @@ fn font_stretch_keywords_and_percentages_are_recognised() {
         Some(125.0),
         "连续值单独留档供可变 wdth 轴"
     );
-    assert_eq!(style(&page, tag(&page, "p")).font_width, None, "关键字不设连续值");
+    assert_eq!(
+        style(&page, tag(&page, "p")).font_width,
+        None,
+        "关键字不设连续值"
+    );
     assert_eq!(page.styled.ignored, 0);
 
     let normal = author("<p>x</p>", "p { font-stretch: 100% }");

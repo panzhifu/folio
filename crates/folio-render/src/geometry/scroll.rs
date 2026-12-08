@@ -33,7 +33,12 @@ impl Layout {
                 if style.position != Positioning::Sticky {
                     return None;
                 }
-                let parent = self.block_parent.get(i).copied().flatten().map(|p| p as usize);
+                let parent = self
+                    .block_parent
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .map(|p| p as usize);
                 let (container_y, container_height) = match parent {
                     Some(p) => (self.blocks[p].y, self.blocks[p].height),
                     None => (0.0, self.height),

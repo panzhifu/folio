@@ -8,6 +8,7 @@
 //! `gpui_kit` 根有个名叫 `test` 的属性宏，glob 会让下面的 `#[test]` 递归展开成它。
 
 mod annotation;
+mod backdrop_fade;
 mod capture;
 mod dictionary;
 mod fixed;

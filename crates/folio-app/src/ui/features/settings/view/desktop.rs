@@ -37,6 +37,8 @@ pub struct SettingsView {
     /// 上结束，那一格要从「正在检查…」变成结果，只能靠实体 `notify` 唤醒这一屏。
     /// 少了这条订阅，症状是按钮按下去就永远停在「正在检查…」，而日志里那次检查是成功的。
     _update_watch: Subscription,
+    /// 对配置实体的订阅：关于页那两格自动检查开关与频率改完要当场重绘。
+    _config_watch: Option<Subscription>,
     /// 对「反馈日志」状态实体的订阅。同上一条：读盘与拼快照在后台线程上跑，
     /// 那一格要从「正在整理日志…」变成结果，只能靠实体 notify 唤醒这一屏。
     _feedback_watch: Subscription,
@@ -74,6 +76,11 @@ impl SettingsView {
         let watch = cx.observe(&storage, |_, _, cx| cx.notify());
         let update = crate::ui::services::update::entity(cx);
         let update_watch = cx.observe(&update, |_, _, cx| cx.notify());
+        let config_watch = cx
+            .try_global::<crate::ui::services::config::ConfigHolder>()
+            .map(|holder| holder.0.clone());
+        let config_watch =
+            config_watch.map(|config| cx.observe(&config, |_, _, cx| cx.notify()));
         let feedback = crate::ui::services::feedback::entity(cx);
         let feedback_watch = cx.observe(&feedback, |_, _, cx| cx.notify());
         let sync = crate::ui::services::sync::entity(cx);
@@ -102,6 +109,7 @@ impl SettingsView {
         Self {
             _storage_watch: watch,
             _update_watch: update_watch,
+            _config_watch: config_watch,
             _feedback_watch: feedback_watch,
             _sync_watch: sync_watch,
             _activation_watch: activation_watch,

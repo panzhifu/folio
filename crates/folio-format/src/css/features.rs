@@ -423,7 +423,9 @@ pub(super) fn apply_font_stretch(style: &mut ComputedStyle, value: &str) -> bool
     let Some(stretch) = parse_font_stretch(value) else {
         return false;
     };
-    let percent = value.trim().strip_suffix('%')
+    let percent = value
+        .trim()
+        .strip_suffix('%')
         .and_then(|p| p.parse::<f32>().ok())
         .filter(|p| (0.0..=200.0).contains(p));
     style.font_stretch = stretch;

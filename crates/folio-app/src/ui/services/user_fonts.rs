@@ -259,16 +259,9 @@ pub fn remove(cx: &mut App, id: String) {
         return;
     }
     let fonts = ConfigHolder::fonts(cx);
-    let entry = fonts
-        .installed
-        .iter()
-        .find(|entry| entry.id == id);
-    let family = entry
-        .map(|entry| entry.family.clone())
-        .unwrap_or_default();
-    let file = entry
-        .map(|entry| entry.file.clone())
-        .unwrap_or_default();
+    let entry = fonts.installed.iter().find(|entry| entry.id == id);
+    let family = entry.map(|entry| entry.family.clone()).unwrap_or_default();
+    let file = entry.map(|entry| entry.file.clone()).unwrap_or_default();
     state.update(cx, |state, cx| {
         state.status = Status::Importing;
         cx.notify();

@@ -300,18 +300,36 @@ fn a_snapshot_round_trips_through_json() {
 fn v2_relation_hints_are_additive_to_the_v1_snapshot() {
     use folio_model::sync::{BundleFileHint, LogicalBookHint, ResourceBundleHint, RevisionHint};
     let mut snapshot = Snapshot::new("dev", 10);
-    snapshot.logical_books.insert("uuid-1".into(), LogicalBookHint {
-        revisions: vec![RevisionHint {
-            content_hash: "hash-1".into(), rev_no: 2, index_generation: 3,
-            resource_hash: Some("res-1".into()), updated_at: 10,
-        }],
-    });
-    snapshot.resource_bundles.insert("uuid-1:hash-1".into(), ResourceBundleHint {
-        book_uuid: "uuid-1".into(), main_hash: "hash-1".into(), resource_hash: "res-1".into(),
-        files: vec![BundleFileHint { path: "a.png".into(), hash: "h".into(), size: 1 }],
-    });
+    snapshot.logical_books.insert(
+        "uuid-1".into(),
+        LogicalBookHint {
+            revisions: vec![RevisionHint {
+                content_hash: "hash-1".into(),
+                rev_no: 2,
+                index_generation: 3,
+                resource_hash: Some("res-1".into()),
+                updated_at: 10,
+            }],
+        },
+    );
+    snapshot.resource_bundles.insert(
+        "uuid-1:hash-1".into(),
+        ResourceBundleHint {
+            book_uuid: "uuid-1".into(),
+            main_hash: "hash-1".into(),
+            resource_hash: "res-1".into(),
+            files: vec![BundleFileHint {
+                path: "a.png".into(),
+                hash: "h".into(),
+                size: 1,
+            }],
+        },
+    );
     let bytes = serde_json::to_vec(&snapshot).unwrap();
-    assert_eq!(serde_json::from_slice::<Snapshot>(&bytes).unwrap(), snapshot);
+    assert_eq!(
+        serde_json::from_slice::<Snapshot>(&bytes).unwrap(),
+        snapshot
+    );
 
     let old = r#"{"version":1,"device_id":"old","exported_at":1,"books":{}}"#;
     let parsed: Snapshot = serde_json::from_str(old).unwrap();

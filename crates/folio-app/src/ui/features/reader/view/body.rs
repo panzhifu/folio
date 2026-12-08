@@ -2,7 +2,9 @@
 //!
 //! 每帧结算排版作业、坐标链与章界提交，按模式把切片排版行摊成 [`Scene`] 并监听滚轮。
 //! 排版归 [`crate::ui::features::reader::model::chapter_layout`]，状态与命令归
-//! [`crate::ui::features::reader::model::session`]。
+//! [`crate::ui::features::reader::model::session`]。换章时固定底图的接续层挂在这一帧
+//! 的背板上，状态机在会话里；接续期间正文底色让开，由背板最底那张纸色垫着滑走的旧图。
+//! 这样黑底章滚到白底章时是一段过渡，而不是一帧硬切。
 //!
 //! 三种模式只差 [`Viewport`] 的那三个数，切片由核心分片器给出：
 //!
@@ -62,13 +64,13 @@ use crate::ui::foundation::reading_theme::{self, ReadingPalette};
 use crate::ui::services::config::ConfigHolder;
 use crate::ui::services::motion::{turn_duration, turn_transition};
 
-/// 定版式预取几页。
-///
-/// 两张是「读者手上这一页 + 下一张」的量：720 档预览一页约 2 MB，两页叠在 24 MB 的
-/// 手机预算里还够；一张的话快速滑动时读者到那一页它往往还在画（手机上栅格化一页是
-/// 几十到几百 ms）。再多就不再给了 —— 内存先炸，而滑得更快的读者本来也看不清。
+/// 定版式预取几页。两张 = 手上这页 + 下一张：720 档预览一页约 2 MB，在 24 MB
+/// 预算里还够；一张的话快速滑动时常还在画（栅格化一页几十到几百 ms）。
+/// 再多内存先炸，而滑得更快的读者也看不清。
+/// 这一档按预取预算走，不因窗口尺寸临时变。
 mod a11y;
 pub(in crate::ui::features::reader) mod art;
+mod backdrop_fade;
 mod capture;
 mod decor;
 mod fixed;
@@ -542,6 +544,8 @@ impl RenderFrame<'_> {
 struct FrameOut {
     page_art: Option<PageArt>,
     page_picture: bool,
+    /// 固定底图接续滑走中：正文底色要让开，别盖住正在滑出的旧图。
+    fade_active: bool,
     bare_bands: bool,
     neighbour_backdrop: bool,
     bands_drawn: bool,
@@ -558,6 +562,7 @@ impl FrameOut {
         Self {
             page_art: None,
             page_picture: false,
+            fade_active: false,
             bare_bands: false,
             neighbour_backdrop: false,
             bands_drawn: false,
@@ -654,23 +659,11 @@ impl Render for ReaderSession {
         let gap = chrome::spread_gap(self.prefs.margin_x);
         // 退档判据与排版必须量同一个版心宽，所以用 `Document` 的那个式子算，不在这里另定一套。
         let usable = Document::content_width(window, &self.prefs, self.reserve.width);
-        // 摆法这一帧有两个来源，按顺序解：读者为这本书选过档就用他那一档，没选过
-        // （第一次读、或读了但从没换过档）才按宽度给默认档；然后「翻页方式」里那一档
-        // 有**否决权** —— 选了「上下滚动」就必须是连续，选了任何一张纸的走法就不该还
-        // 站在连续里。这条耦合放在渲染帧而不是写配置那一头，是因为设置屏改的是全局
-        // `appearance.page_turn`、而摆法按书存在会话里，两头隔着一条边界
-        // （判据本身在 `chrome::reconcile`）。
-        //
-        // 从前这里有一条 `!is_compact()` 的闸：手机档不参与按宽度重算 —— 那正是「在手机上
-        // 选了仿真翻页却什么都不变」的成因。默认档不再回连续之后，那条闸要的东西没有了。
-        //
-        // 换档统一走 `adopt_mode`：它把「第几个字」从旧摆法的坐标搬到新摆法里。
-        // 这里直接赋 `self.mode` 会让连续 → 分页那一趟丢掉章内位置 —— 读者在
-        // 第 40% 处换回纸面动画，落到的却是这一章的章首。
-        // 定版式没有「两栏」这回事：它的页是既定的一张位图，按宽度分成两条窄柱子只会
-        // 把同一页砍成两半。所以这一族的默认档恒为整页翻；读者手动塞进来的双页也按
-        // 相邻两页各占半张来摆（`fixed::fixed_slots`），不是把一页排成两栏。
-        // 「上下滚动」照旧由 `reconcile` 带进连续。
+        // 摆法两来源：读者为该书选过的档优先，没选过才按宽度给默认；「翻页方式」
+        // 有否决权（选滚动就连续，选纸张走法就不站连续），判据在 `chrome::reconcile`。
+        // 换档统一走 `adopt_mode` 把「第几个字」搬到新摆法 —— 直接赋 `self.mode`
+        // 会让连续→分页丢掉章内位置（40% 处换档落到章首）。定版式恒为整页翻，
+        // 「两栏」对既定位图只会把一页砍成两半（双页按相邻两页各半摆见 `fixed_slots`）。
         let fixed_layout = self.is_fixed();
         let by_width = if fixed_layout {
             chrome::PageMode::Paged
@@ -844,14 +837,15 @@ impl Render for ReaderSession {
         // 才会错开一截印两遍，所以「进场期间不烘」那是临时闸，不是根因的修法：层壳
         // （[`capture_layer`]）实测已经把副本的 primitive 全排进 `CAPTURE_ORDER_BASE` 之上
         // （quad `order = 10010000xx`、字形 `capture_layer() == 1`），主 pass 取不到它。
-        // 闸拆掉，进场这一段照常烘，读者一进书就翻页不必再多等一帧。
+        // pin 的 gpui-pre 丢了捕获层隔离，副本会漏进主 pass；进场 shift 非零时与上屏字错开印两遍。
         let capture_needed = capture_wanted(
             turn.is_some(),
             mode.is_continuous(),
             content_ready,
             self.capture_dirty,
             self.captured_page == Some(page_key),
-        ) && (!fixed_layout || !self.fixed_zoom.is_zoomed());
+        ) && self.enter_shift == 0.0
+            && (!fixed_layout || !self.fixed_zoom.is_zoomed());
         // 捕获层 1（正面）这一帧要不要画一份副本。两条臂都要：定版式的页图也是
         // 一份能烘进纹理的位图，折页与平摊三档采的就是它。连续滚动那一档不烘
         // （上面那条已经挡掉）。副本必须自己画一份 —— 主 pass 只画
@@ -1105,6 +1099,7 @@ impl Render for ReaderSession {
         let FrameOut {
             page_art,
             page_picture,
+            fade_active,
             bare_bands,
             neighbour_backdrop,
             bands_drawn,
@@ -1486,7 +1481,10 @@ impl Render for ReaderSession {
         //
         // 让开与否问的是「这一帧画没画背板」，不是「锚章是不是整页画」：邻章那张整窗背板
         // 铺在同一扇窗上，锚章的纸底色压着它就等于没画（`neighbour_backdrop`）。
-        if page_art.is_none() && !page_picture && !neighbour_backdrop {
+        // 接续期间 column 让开底色：旧图在背板上顺着手指滑走，若这里再画一层
+        // 不透明纸色就把它整块盖住（column 在 backdrops 之上），读者看到的还是硬切。
+        // 纸色改为在 backdrops 最底垫一层，旧图滑出后露出的就是它。
+        if page_art.is_none() && !page_picture && !neighbour_backdrop && !fade_active {
             column = column.bg(reading.bg);
         }
         // 页面自己带读数带：实时绘制的那一页走 `page_bands`；出场页走捕获网格时
@@ -1507,6 +1505,19 @@ impl Render for ReaderSession {
                     .size_full()
                     .object_fit(ObjectFit::Cover)
                     .opacity(reading_bg_opacity)
+                    .into_any_element(),
+            );
+        }
+        // 接续期间在背板最底垫主题纸色（index 0，比纸纹还底）：旧图滑走后露出的
+        // 就是它，不是窗口默认色。column 这同一帧让开了底色（见上面 `fade_active`
+        // 那一问），否则它画在 backdrops 之上会把整段接续盖住。
+        if fade_active {
+            backdrops.insert(
+                0,
+                div()
+                    .absolute()
+                    .size_full()
+                    .bg(reading.bg)
                     .into_any_element(),
             );
         }
@@ -1579,16 +1590,10 @@ fn local_band(band: std::ops::Range<f32>, base: f32) -> std::ops::Range<f32> {
 /// 唯一不裁的是双页里**静态**那一栏（当前跨页没被揭起来的另一半）：那条折线是 leaf 那半块
 /// 的折线，拿它去裁静态那一栏，等于把读者正在读的另一半整栏抹掉。
 ///
-/// 从前这里还跟着 `gpu_curl_mesh` 一起关掉裁剪 —— 「进场页整张画，遮挡交给网格」。那一刀
-/// 押错了对象：网格是**渲染器那一趟**画的，它缺捕获纹理时会静默跳过整趟（fork 里
-/// `page_curl.rs` 那两句 `缺…捕获纹理，这一帧不画卷曲网格`），而应用这侧的 `capture_valid`
-/// 只量得出正面那块。跳过的那一帧，未裁的新页字就整屏铺在卷起来的纸该在的地方 ——
-/// 读者读到的是「下一页的字闪一下又没了」。
-///
-/// 留着这一刀不需要网格让路：它与网格的覆盖边界是**同一条线** —— 两边都从
-/// [`turn_animation::cylinder_for`] 出来（`crease_for` 就是那个圆柱的轴，见 `curl.rs`
-/// 那句「圆柱的轴**就是**那条折线」）。所以网格在的时候裁掉的正是被压住的那些字，一格不少；
-/// 网格不在的时候，它是唯一还挡住那一屏字的东西。
+/// 从前还跟着 `gpu_curl_mesh` 一起关裁剪（「进场页整张画，遮挡交给网格」），押错了对象：
+/// 网格是渲染器那一趟画的，缺捕获纹理时静默跳过整趟，而应用侧 `capture_valid` 只量得出
+/// 正面那块 —— 跳过那一帧，未裁的新页字整屏铺在卷纸该在的地方（「下一页的字闪一下又没了」）。
+/// 留着这一刀不必让路：它与网格的覆盖边界是同一条线（都从 `cylinder_for` 的圆柱轴来）。
 fn column_cut(
     leaf_turn: bool,
     is_leaf: bool,

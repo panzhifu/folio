@@ -130,7 +130,8 @@ pub fn css_unescape(text: &str) -> String {
         }
         let mut hex = String::new();
         while let Some(&next) = chars.peek()
-            && next.is_ascii_hexdigit() && hex.len() < 6
+            && next.is_ascii_hexdigit()
+            && hex.len() < 6
         {
             hex.push(next);
             chars.next();

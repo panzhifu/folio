@@ -574,7 +574,11 @@ mod degraded_tests {
     use folio_core::content::format::css::Declaration;
 
     fn decl(property: &str, value: &str) -> Declaration {
-        Declaration { property: property.into(), value: value.into(), important: false }
+        Declaration {
+            property: property.into(),
+            value: value.into(),
+            important: false,
+        }
     }
 
     #[test]
